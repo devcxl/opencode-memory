@@ -49,7 +49,7 @@ jobs:
           fi
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
 
@@ -115,7 +115,7 @@ jobs:
         run: pnpm --filter @devcxl/opencode-memory build
 
       - name: Setup Node.js for npm pack
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
 
@@ -124,7 +124,7 @@ jobs:
         run: npm pack --dry-run --ignore-scripts
 
       - name: Setup Node.js for npm publish
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           registry-url: https://registry.npmjs.org
