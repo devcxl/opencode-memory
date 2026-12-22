@@ -8,7 +8,10 @@ import {
 } from "../src/config/runtime.js";
 import { FactStore } from "../src/store/FactStore.js";
 import { MemoryObserver } from "../src/observer/MemoryObserver.js";
-import { extractSessionMessagesDigest } from "../src/observer/digest.js";
+import {
+  extractRequestMessagesDigest,
+  extractSessionMessagesDigest,
+} from "../src/observer/digest.js";
 import { parseObserverOperations } from "../src/observer/operations.js";
 
 test("parseObserverOperations parses fenced JSON and drops invalid entries", () => {
@@ -84,6 +87,41 @@ test("extractSessionMessagesDigest slices incrementally after cursor and keeps t
   expect(res.digest).not.toContain("<recalled-memory");
   expect(res.digest).toContain("[tool-error bash]");
   expect(res.digest).toContain("[modified files]: apps/plugin/package.json");
+});
+
+test("extractSessionMessagesDigest truncates an oversized user turn instead of dropping it", () => {
+  const longUserText = `偏好：回复先给结论。${"这是一段很长的背景说明。".repeat(500)}`;
+  const messages = [
+    { id: "u1", type: "user", text: longUserText },
+    { id: "a1", type: "assistant", content: [{ type: "text", text: "OK" }] },
+  ];
+
+  const res = extractSessionMessagesDigest(messages);
+  expect(res.digest.length).toBeLessThanOrEqual(6000);
+  expect(res.digest.length).toBeGreaterThan(120);
+  expect(res.digest).toContain("偏好：回复先给结论");
+  expect(res.digest).toContain("[assistant]: OK");
+});
+
+test("digest redacts secrets before they are sent to the model provider", () => {
+  const secret = "sk-abcdef1234567890abcdef";
+  const sessionRes = extractSessionMessagesDigest([
+    {
+      id: "u1",
+      type: "user",
+      text: `临时 token 是 ${secret}，请记住偏好 pnpm。`,
+    },
+    { id: "a1", type: "assistant", content: [{ type: "text", text: "OK" }] },
+  ]);
+  expect(sessionRes.digest).not.toContain(secret);
+  expect(sessionRes.digest).toContain("[REDACTED:API secret key (sk-*)]");
+  expect(sessionRes.digest).toContain("请记住偏好 pnpm");
+
+  const compactionRes = extractRequestMessagesDigest([
+    { role: "user", content: `token ${secret}` },
+  ]);
+  expect(compactionRes.digest).not.toContain(secret);
+  expect(compactionRes.digest).toContain("[REDACTED:API secret key (sk-*)]");
 });
 
 test("MemoryObserver compaction waits for an in-flight idle observation instead of skipping", async () => {

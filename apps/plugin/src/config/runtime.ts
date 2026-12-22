@@ -269,23 +269,28 @@ function parseLimits(raw: unknown): MemoryLimits {
 }
 
 function parseObserverModel(raw: unknown): ObserverModelRef | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const obj = raw as Record<string, unknown>;
-  if (
-    typeof obj.providerID === "string" &&
-    obj.providerID.trim() &&
-    typeof obj.id === "string" &&
-    obj.id.trim()
-  ) {
-    return {
-      providerID: obj.providerID.trim(),
-      id: obj.id.trim(),
-      ...(typeof obj.variant === "string" && obj.variant.trim()
-        ? { variant: obj.variant.trim() }
-        : {}),
-    };
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(
+      "[opencode-memory] Invalid observer.model: expected an object with providerID and id.",
+    );
   }
-  return undefined;
+  const obj = raw as Record<string, unknown>;
+  const providerID =
+    typeof obj.providerID === "string" ? obj.providerID.trim() : "";
+  const id = typeof obj.id === "string" ? obj.id.trim() : "";
+  if (!providerID || !id) {
+    throw new Error(
+      "[opencode-memory] Invalid observer.model: both providerID and id are required.",
+    );
+  }
+  return {
+    providerID,
+    id,
+    ...(typeof obj.variant === "string" && obj.variant.trim()
+      ? { variant: obj.variant.trim() }
+      : {}),
+  };
 }
 
 function parseObserverConfig(raw: unknown): ObserverConfig {

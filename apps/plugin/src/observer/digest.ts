@@ -1,4 +1,5 @@
 import type { ObserverModelRef } from "../types.js";
+import { redactSecrets } from "../utils/secretGuard.js";
 
 const MAX_DIGEST_CHARS = 6000;
 const MAX_TOOL_PART_CHARS = 140;
@@ -121,7 +122,7 @@ export function extractSessionMessagesDigest(
   }
 
   return {
-    digest: trimTurnsToBudget(turns, maxChars),
+    digest: redactSecrets(trimTurnsToBudget(turns, maxChars)),
     lastMessageId,
     hasErrorSignal,
     latestModel,
@@ -191,7 +192,7 @@ export function extractRequestMessagesDigest(
   }
 
   return {
-    digest: trimTurnsToBudget(turns, maxChars),
+    digest: redactSecrets(trimTurnsToBudget(turns, maxChars)),
     hasErrorSignal,
   };
 }
@@ -202,9 +203,21 @@ function trimTurnsToBudget(turns: string[], maxChars: number): string {
   let total = 0;
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i];
-    if (total + turn.length > maxChars && selected.length > 0) break;
-    selected.unshift(turn);
-    total += turn.length + 2;
+    const remaining = maxChars - total;
+    if (remaining <= 0) break;
+    if (turn.length <= remaining) {
+      selected.unshift(turn);
+      total += turn.length + 2;
+      continue;
+    }
+    // 单个超长 turn（如长 user 消息）按剩余预算截断保留，而不是整段丢弃
+    const clipped =
+      remaining > 3
+        ? `${turn.slice(0, remaining - 3)}...`
+        : turn.slice(0, remaining);
+    selected.unshift(clipped);
+    total += clipped.length + 2;
+    break;
   }
   return selected.join("\n\n").slice(-maxChars);
 }

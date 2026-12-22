@@ -47,6 +47,22 @@ export function detectSecret(content: string): string | null {
   return null;
 }
 
+/**
+ * 将文本中的常见明文凭据替换为 `[REDACTED:<类型>]`。
+ * 用于发送给模型 provider 前的摘要脱敏（不落盘、不改变存储行为）。
+ */
+export function redactSecrets(content: string): string {
+  let result = content;
+  for (const { name, regex } of SECRET_PATTERNS) {
+    const flags = regex.flags.includes("g") ? regex.flags : `${regex.flags}g`;
+    result = result.replace(
+      new RegExp(regex.source, flags),
+      `[REDACTED:${name}]`,
+    );
+  }
+  return result;
+}
+
 /** 若检测到潜在明文凭据则抛出错误，防止写入 Markdown 与 Git 历史 */
 export function assertNoSecrets(content: string): void {
   const matched = detectSecret(content);

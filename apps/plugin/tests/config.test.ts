@@ -118,6 +118,44 @@ test("loadConfig supports observer boolean shorthand and runtime overrides", () 
   });
 });
 
+test("loadConfig rejects half-configured observer.model instead of silently ignoring it", () => {
+  withTempHome((homeDir) => {
+    writeRawConfig(
+      homeDir,
+      JSON.stringify({
+        plugins: [
+          {
+            package: "@devcxl/opencode-memory",
+            options: { observer: { model: { providerID: "half-cabbage" } } },
+          },
+        ],
+      }),
+    );
+    expect(() => loadConfig()).toThrow(/Invalid observer\.model/);
+  });
+
+  withTempHome((homeDir) => {
+    writeRawConfig(
+      homeDir,
+      JSON.stringify({
+        plugins: [
+          {
+            package: "@devcxl/opencode-memory",
+            options: { observer: { model: { id: "deepseek-v4.1-flash" } } },
+          },
+        ],
+      }),
+    );
+    expect(() => loadConfig()).toThrow(/Invalid observer\.model/);
+  });
+
+  withTempHome(() => {
+    expect(() => loadConfig({ observer: { model: "not-an-object" } })).toThrow(
+      /Invalid observer\.model/,
+    );
+  });
+});
+
 test("validateProjectId blocks path traversal and absolute paths", () => {
   expect(() => validateProjectId("devcxl/opencode-memory")).not.toThrow();
   expect(() => validateProjectId("../escape")).toThrow(/path traversal/i);
