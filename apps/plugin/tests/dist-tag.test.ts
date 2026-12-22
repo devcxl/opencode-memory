@@ -30,6 +30,13 @@ test("2.x prerelease 映射到 rc", () => {
   expect(resolveDistTag("2.0.0-rc.2")).toBe("rc");
 });
 
+test("3.x 稳定版映射到 v3，prerelease 映射到 rc", () => {
+  expect(resolveDistTag("3.0.0")).toBe("v3");
+  expect(resolveDistTag("3.1.2")).toBe("v3");
+  expect(resolveDistTag("3.0.0-rc.1")).toBe("rc");
+  expect(resolveDistTag("3.2.0-beta.1")).toBe("rc");
+});
+
 test("任何 2.x 都不会映射到 latest", () => {
   const versions = [
     "2.0.0",
@@ -47,6 +54,21 @@ test("任何 2.x 都不会映射到 latest", () => {
 });
 
 // ─── 非法版本 ────────────────────────────────────────────────
+
+test("任何 3.x 都不会映射到 latest", () => {
+  const versions = [
+    "3.0.0",
+    "3.0.1",
+    "3.1.0",
+    "3.99.99",
+    "3.0.0-rc.1",
+    "3.1.0-beta.1",
+  ];
+
+  for (const version of versions) {
+    expect(resolveDistTag(version)).not.toBe("latest");
+  }
+});
 
 test("空版本或非法格式抛明确错误", () => {
   const invalidVersions = [
@@ -73,7 +95,10 @@ test("空版本或非法格式抛明确错误", () => {
 
 test("不支持的 major 版本抛明确错误，避免误落 latest", () => {
   expect(() => resolveDistTag("0.9.0")).toThrow(/Unsupported major version/);
-  expect(() => resolveDistTag("3.0.0")).toThrow(/Unsupported major version/);
+  expect(() => resolveDistTag("4.0.0")).toThrow(/Unsupported major version/);
+  expect(() => resolveDistTag("4.0.0-rc.1")).toThrow(
+    /Unsupported major version/,
+  );
 });
 
 // ─── CLI 入口（workflow 使用的唯一实现）──────────────────────

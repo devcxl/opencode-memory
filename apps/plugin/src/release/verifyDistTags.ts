@@ -3,8 +3,10 @@
  *
  * 期望状态（规则来自 `distTag.ts`）：
  * - 本次发布使用的 dist-tag 指向本次 version
- * - `latest` 存在且仍指 V1（`1.x`）。被切到 2.x 属于 S1：所有 V1 用户会被自动更新到 V2-only 包
- * - registry 上出现的每个已知 tag（`latest` / `v2` / `rc`）都必须与版本规则自洽
+ * - `latest` 存在且仍指 V1（`1.x`）。被切到 2.x/3.x 属于 S1：所有 V1 用户会被自动更新到
+ *   非 V1 的包
+ * - `v2` 只能指向 2.x 稳定版，`v3` 只能指向 3.x 稳定版，`rc` 只能指向预发布版
+ * - registry 上出现的每个已知 tag（`latest` / `v2` / `v3` / `rc`）都必须与版本规则自洽
  *
  * 只做纯计算：读 registry 的动作留在 workflow 里，便于本地用 fixture 干跑。
  */
@@ -14,10 +16,10 @@ import { resolveDistTag, type DistTag } from "./distTag.js";
 /** `npm view <pkg> dist-tags --json` 的输出形态。 */
 export type DistTagSnapshot = Record<string, string>;
 
-const KNOWN_DIST_TAGS: readonly DistTag[] = ["latest", "v2", "rc"];
+const KNOWN_DIST_TAGS: readonly DistTag[] = ["latest", "v2", "v3", "rc"];
 
 export interface DistTagCheck {
-  /** 本次发布的版本，例如 `2.0.0-rc.1`。 */
+  /** 本次发布的版本，例如 `3.0.0-rc.1`。 */
   version: string;
   /** 本次发布使用的 dist-tag，应等于 `resolveDistTag(version)`。 */
   distTag: string;
@@ -58,7 +60,7 @@ export function verifyDistTags({
     const value = distTags[tag];
 
     if (value === undefined) {
-      // latest 缺失会让 V1 用户失去自动更新路径；v2 / rc 在首个稳定版 / RC 之前可以不存在。
+      // latest 缺失会让 V1 用户失去自动更新路径；v2 / v3 / rc 在对应首个版本发布前可以不存在。
       if (tag === "latest") {
         problems.push(`dist-tag "latest" 不存在：V1 用户会失去自动更新路径`);
       }

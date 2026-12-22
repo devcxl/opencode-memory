@@ -43,6 +43,37 @@ test("首次 RC（还没有 v2）时校验通过", () => {
   ).toEqual([]);
 });
 
+test("3.x 稳定版发布到 v3，且 latest / v2 保持不变时校验通过", () => {
+  const distTags = {
+    latest: "1.2.1",
+    v2: "2.0.0",
+    v3: "3.0.0",
+    rc: "3.0.0-rc.1",
+  };
+  expect(verifyDistTags({ version: "3.0.0", distTag: "v3", distTags })).toEqual(
+    [],
+  );
+});
+
+test("3.x RC 发布时只有 rc 前进，latest / v2 / v3 保持不动", () => {
+  const distTags = {
+    latest: "1.2.1",
+    v2: "2.0.0",
+    v3: "3.0.0",
+    rc: "3.0.1-rc.1",
+  };
+  expect(
+    verifyDistTags({ version: "3.0.1-rc.1", distTag: "rc", distTags }),
+  ).toEqual([]);
+});
+
+test("首次 3.x RC（还没有 v3）时校验通过", () => {
+  const distTags = { latest: "1.2.1", v2: "2.0.0", rc: "3.0.0-rc.1" };
+  expect(
+    verifyDistTags({ version: "3.0.0-rc.1", distTag: "rc", distTags }),
+  ).toEqual([]);
+});
+
 test("1.x 发布到 latest 时校验通过", () => {
   const distTags = { latest: "1.2.1", v2: "2.0.0" };
 
