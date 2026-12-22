@@ -18,7 +18,7 @@
 }
 ```
 
-首个 3.0.0 稳定版发布前可用预发布：`"@devcxl/opencode-memory@rc"` 或固定 `"@devcxl/opencode-memory@3.0.0-rc.1"`。
+首个 3.0.0 稳定版发布前可用预发布：`"@devcxl/opencode-memory@rc"` 或固定 `"@devcxl/opencode-memory@3.0.0-rc.2"`。
 
 确认已加载：
 

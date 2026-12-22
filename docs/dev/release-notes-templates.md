@@ -1,4 +1,4 @@
-# 发布说明模板（3.0.0-rc.1 / 3.0.0 / 1.2.1 / 2.0.0-rc.1 / 2.0.0）
+# 发布说明模板（3.0.0-rc.2 / 3.0.0 / 1.2.1 / 2.0.0-rc.1 / 2.0.0）
 
 > 当前版本线：3.x（静默观察者架构）| 更新日期: 2026-12-22
 > 1.2.1 与 2.0.x 模板保留为历史存档；2.x 稳定版 `2.0.0` 未发布，npm 上不存在 `v2` dist-tag。
@@ -17,12 +17,12 @@
 | `1.2.x`               | `latest` | `1.2.1`      | V1 线，永久占据 `latest`                                      |
 | `2.0.0-rc.N`          | `rc`     | `2.0.0-rc.1` | 历史存档；`2.0.0` 稳定版未发布，npm 上没有 `v2` tag           |
 | `2.0.x`（含 2.0.0）   | `v2`     | `2.0.0`      | 历史存档；该稳定版已由 3.x 线取代，未发布                     |
-| `3.0.0-rc.N` / 3.x 预发布 | `rc`     | `3.0.0-rc.1` | 当前预发布线；`rc` 同一时间只承接一个预发布版本               |
+| `3.0.0-rc.N` / 3.x 预发布 | `rc`     | `3.0.0-rc.2` | 当前预发布线；`rc` 同一时间只承接一个预发布版本               |
 | `3.0.x`（含 3.0.0）   | `v3`     | `3.0.0`      | 当前稳定线；`latest` 不动                                     |
 
 dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实现规则。当前 registry 状态
-（2026-12-22）：`latest=1.2.1`、`rc=2.0.0-rc.1`，无 `v2`、无 `v3`。发布 `3.0.0-rc.1` 会把 `rc`
-从 `2.0.0-rc.1` 移到 `3.0.0-rc.1`，这是规则允许且预期的行为（`rc` 只承接当前预发布线）。
+（发布 rc.2 前）：`latest=1.2.1`、`rc=3.0.0-rc.1`，无 `v2`、无 `v3`。发布 `3.0.0-rc.2` 会把 `rc`
+从 `3.0.0-rc.1` 移到 `3.0.0-rc.2`，这是规则允许且预期的行为（`rc` 只承接当前预发布线）。
 
 ### 硬性约束
 
@@ -30,7 +30,7 @@ dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实
 - **禁止**出现"`latest` 就是 V2/V3"、"`latest` 已升级到 2.x/3.x"、"直接 `npm i @devcxl/opencode-memory`
   即可获得 2.x/3.x"这类表述。`latest` 永远指 V1 线。
 - **禁止**建议用户安装 `@v2`：npm 上不存在 `v2` dist-tag，`2.0.0` 稳定版未发布；2.x 只作为历史线说明，
-  唯一已发布版本是 `2.0.0-rc.1`（精确版本可装，但在 `3.0.0-rc.1` 发布后不再由 `rc` 指向）。
+  唯一已发布版本是 `2.0.0-rc.1`（精确版本可装，但在 `3.0.0-rc.2` 发布后不再由 `rc` 指向）。
 - 3.x RC 版本必须是精确版本或 `@rc`（发布后 `@rc` 指向本轮 3.x RC），不能写 `@v3`。
 - 3.x 发布说明**必须**包含观察者隐私披露：后台观察者会把对话摘要与本轮对话摘要发给模型 provider。
 - 只写已发布事实，不写未来承诺（例如"下个版本支持 macOS"）。
@@ -42,16 +42,16 @@ dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实
 | `1.2.1`       | 在 `v1` 分支的 `Publish V1` workflow 里 `workflow_dispatch`，输入 `tag=v1.2.1`；发布到 npm `latest` |
 | `2.0.0-rc.1`  | 历史：tag `v2.0.0-rc.1`，推到 `rc`（现已不再由 `rc` 指向）                                          |
 | `2.0.0`       | 历史：未发布（稳定版已切换到 3.x 线）                                                               |
-| `3.0.0-rc.1`  | 走正常 Release 流程（tag `v3.0.0-rc.1`），自动推到 `rc`                                             |
+| `3.0.0-rc.2`  | 走正常 Release 流程（tag `v3.0.0-rc.2`），自动推到 `rc`                                             |
 | `3.0.0`       | 走正常 Release 流程（tag `v3.0.0`），自动推到 `v3`                                                  |
 
 发布后统一校验：
 
 ```bash
 npm view @devcxl/opencode-memory dist-tags --json
-# 3.0.0-rc.1 发布后期望：latest=1.2.1；rc=3.0.0-rc.1；无 v3（或 v3 指向 3.x 稳定版）
+# 3.0.0-rc.2 发布后期望：latest=1.2.1；rc=3.0.0-rc.2；无 v3（或 v3 指向 3.x 稳定版）
 # 3.0.0 发布后期望：latest=1.2.1；rc 仍为当前预发布；v3=3.0.0
-bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0-rc.1 rc <dist-tags.json>
+bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0-rc.2 rc <dist-tags.json>
 ```
 
 ---
@@ -229,9 +229,9 @@ Rollback runbook: https://github.com/devcxl/opencode-memory/blob/main/docs/dev/r
 
 ---
 
-## 4. 模板：`3.0.0-rc.1`（v3 静默观察者 RC）
+## 4. 模板：`3.0.0-rc.2`（v3 静默观察者 RC）
 
-发布对象：`rc`（按 `distTag.ts`：`3.x` 预发布 → `rc`）。GitHub Release 名称：`v3.0.0-rc.1`，**必须**勾选 prerelease。
+发布对象：`rc`（按 `distTag.ts`：`3.x` 预发布 → `rc`）。GitHub Release 名称：`v3.0.0-rc.2`，**必须**勾选 prerelease。
 发布前提：CI 通过；[3.x RC 验收清单](./release-checklist.md) 自动化门禁与安装 smoke 全部阻塞项通过。
 
 ````md
@@ -244,7 +244,7 @@ before `3.0.0`; pin the exact version for reproducible installs.
 
 ```jsonc
 {
-  "plugins": ["@devcxl/opencode-memory@3.0.0-rc.1"], // or @rc (points here after this release)
+  "plugins": ["@devcxl/opencode-memory@3.0.0-rc.2"], // or @rc (points here after this release)
 }
 ```
 
@@ -301,7 +301,7 @@ no other network requests. `OPM_DEBUG=1` logs skip reasons and counts, not dialo
 
 ### Upgrade, downgrade, rollback
 
-- From 2.x: back up `~/.config/opencode/memory/`; pin `@3.0.0-rc.1` (or `@rc`). Old
+- From 2.x: back up `~/.config/opencode/memory/`; pin `@3.0.0-rc.2` (or `@rc`). Old
   unstructured `MEMORY.md` content lands in `## Notes`.
 - Roll back to 2.x: pin `@devcxl/opencode-memory@2.0.0-rc.1` (still on npm, no longer the
   `rc` pointer) and restart.
@@ -353,7 +353,7 @@ exists because the 2.x line is historical and never received a stable release.
 
 ### Breaking changes
 
-Same as `3.0.0-rc.1`:
+Same as `3.0.0-rc.2`:
 
 - Zero heavy dependencies: `@huggingface/transformers`, `vectra` and ONNX are removed.
 - `/memory-init`, `/memory-consolidate`, `BOOTSTRAP.md`, `IDENTITY.md` injection and daily

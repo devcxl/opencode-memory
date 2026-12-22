@@ -5,7 +5,7 @@
 
 ---
 
-# 3.x 线（3.0.0-rc.1 / 3.0.x）
+# 3.x 线（3.0.0-rc.2 / 3.0.x）
 
 **适用**：`@devcxl/opencode-memory` 3.x 静默观察者架构（local-only，零重依赖）。
 配套文档：[3.x RC 验收清单](./release-checklist.md) · [使用指南](../usage.md) · [架构全景](../architecture.md) · [发布说明模板](./release-notes-templates.md)
@@ -19,8 +19,8 @@
 | `3.x` 预发布        | `rc`     | 当前预发布线，同一时间只承接一个预发布版本                          |
 | `3.x` 稳定版        | `v3`     | 当前稳定线                                                        |
 
-**当前 npm 状态（2026-12-22）**：`latest=1.2.1`、`rc=2.0.0-rc.1`，无 `v2`、`v3`。
-发布 `3.0.0-rc.1` 后：`latest=1.2.1`、`rc=3.0.0-rc.1`（`rc` 从 `2.0.0-rc.1` 移走属预期）。
+**当前 npm 状态（发布 rc.2 前）**：`latest=1.2.1`、`rc=3.0.0-rc.1`，无 `v2`、`v3`。
+发布 `3.0.0-rc.2` 后：`latest=1.2.1`、`rc=3.0.0-rc.2`（`rc` 从 `3.0.0-rc.1` 移走属预期）。
 发布 `3.0.0` 后：`latest=1.2.1`、`v3=3.0.0`、`rc` 仍指向当前 3.x 预发布（若无则缺失或保留）。
 
 **核心不变式**：`latest` 永远是 V1（`1.2.1`）；回滚只动 `v3` / `rc`；坏版本只 deprecate，
@@ -111,7 +111,7 @@ git -C ~/.config/opencode/memory revert <bad-commit>
 
 ```bash
 npm view @devcxl/opencode-memory dist-tags --json
-# 3.0.0-rc.1 后：latest=1.2.1；rc=3.0.0-rc.1；无 v3、无 v2
+# 3.0.0-rc.2 后：latest=1.2.1；rc=3.0.0-rc.2；无 v3、无 v2
 # 3.0.0 后：    latest=1.2.1；v3=3.0.0；rc=当前 3.x 预发布或无
 bun apps/plugin/src/release/verifyDistTagsCli.ts <version> <dist-tag> <dist-tags.json>
 ```
@@ -123,7 +123,7 @@ bun apps/plugin/src/release/verifyDistTagsCli.ts <version> <dist-tag> <dist-tags
 3.x 用户（OpenCode 2.3.x）：
 
 1. 固定上一个可用 3.x 版本：`plugins: ["@devcxl/opencode-memory@<last-good-3x>"]`（RC 阶段可固定
-   `@3.0.0-rc.1`）。
+   `@3.0.0-rc.2`）。
 2. 若问题来自后台观察者（成本/隐私/异常写入）：保留 3.x 版本，临时配置 `options.observer: false`
    关闭自动提取（显式 `memory` 工具仍可用）；或设 `observer.model` 换模型。
 3. 若问题来自写入数据：用 memory 目录的 git 历史 revert；必要时移除插件条目并重启，**保留**

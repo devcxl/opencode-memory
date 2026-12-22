@@ -1,6 +1,6 @@
 {
   "name": "@devcxl/opencode-memory",
-  "version": "3.0.0-rc.1",
+  "version": "3.0.0-rc.2",
   "description": "Zero-friction silent observer Markdown memory plugin for OpenCode V2",
   "type": "module",
   "main": "dist/index.js",
