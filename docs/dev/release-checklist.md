@@ -71,11 +71,11 @@ EOF
 | ID  | 步骤 / 命令                                                                          | 预期结果                                                                                     | PASS 判定                                       |
 | --- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | T1  | `node -p "require('$PLUGIN_DIR/package.json').version"`                              | `3.0.0-rc.1`                                                                                 | 与发布版本一致                                  |
-| T2  | `opencode plugin list`                                                               | 出现 `@devcxl/opencode-memory` 与 `3.0.0-rc.1`                                              | 出现且版本一致                                  |
+| T2  | 启动一次 OpenCode（见 T4）后检查服务端日志 `loading plugin`；`opencode plugin list` 只列 `cli.json` 的 TUI 插件，不列 `opencode.json` 的 server 插件（2.3.2 / 2.6.4 实测均为 `No plugins found`），不作为判定 | 日志出现 `loading plugin id=.../@devcxl/opencode-memory entrypoint=file://.../dist/index.js`，无加载错误 | 有该日志行且无加载错误 |
 | T3  | `ls "$PLUGIN_DIR/node_modules/vectra" "$PLUGIN_DIR/node_modules/@huggingface/transformers"` | 均不存在（v3 无重依赖）                                                                      | 无这两个目录，且插件正常加载                    |
 | T4  | 在 proj-a 启动 OpenCode，调用 `tools.memory({ action: "list" })`                      | 返回 `No stored memory facts yet.` 或已有旧事实，无异常                                      | 有结构化 content 且无 `Error:`                  |
 | T5  | 启动日志（`OPM_DEBUG=1`）                                                            | 无 `Cannot find module`、无 `Missing required optional dependencies`、无远程回退             | 三条都不出现                                    |
-| T6  | 发布后 `npm view @devcxl/opencode-memory@3.0.0-rc.1 dist.tarball` 与 `opencode plugin list`（全新 HOME，精确版本安装） | tarball URL 存在；`plugin list` 显示 `3.0.0-rc.1`                                            | 两者都满足                                      |
+| T6  | 发布后 `npm view @devcxl/opencode-memory@3.0.0-rc.1 dist.tarball` 与全新 HOME 精确版本安装（`plugins: ["@devcxl/opencode-memory@3.0.0-rc.1"]`）后启动一次并检查服务端日志 `loading plugin`（`opencode plugin list` 不作为判定，原因见 T2） | tarball URL 存在；日志出现 `@devcxl/opencode-memory` 的 `loading plugin` 行且无加载错误 | 两者都满足 |
 | T7  | `tar -tzf "$TGZ" \| sort` 对比 registry tarball 清单                                 | 文件清单一致                                                                                 | 清单一致（字节级 sha1 差异只记录）              |
 
 发布后 registry 校验：
