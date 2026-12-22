@@ -1,10 +1,34 @@
-import { $ } from "bun";
-import * as path from "node:path";
+import { execFile } from "node:child_process";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { getMemoryDir } from "../config/runtime.js";
 import { KeyedAsyncMutex } from "./asyncMutex.js";
 
 const gitLocks = new KeyedAsyncMutex();
+
+interface GitResult {
+  ok: boolean;
+  stdout: string;
+  stderr: string;
+}
+
+/** 以 execFile（不经过 shell）异步执行 git，避免阻塞事件循环与命令注入 */
+function git(args: string[], cwd: string): Promise<GitResult> {
+  return new Promise((resolve) => {
+    execFile(
+      "git",
+      args,
+      { cwd, encoding: "utf-8", maxBuffer: 4 * 1024 * 1024, windowsHide: true },
+      (error, stdout, stderr) => {
+        resolve({
+          ok: !error,
+          stdout: (stdout ?? "").trim(),
+          stderr: (stderr ?? "").trim(),
+        });
+      },
+    );
+  });
+}
 
 /**
  * 确保 memory 目录是一个 git 仓库。
@@ -21,30 +45,22 @@ export async function ensureGitRepo(
   }
 
   // 检查是否已属于某个 git 仓库（例如用户自己的项目）
-  try {
-    const insideWorkTree = await $`git rev-parse --is-inside-work-tree`
-      .cwd(memoryDir)
-      .quiet()
-      .text();
-    if (insideWorkTree.trim() === "true") {
-      return;
-    }
-  } catch {}
-
-  try {
-    await $`git init`.cwd(memoryDir).quiet();
-    await $`git config user.name "OpenCode Memory"`.cwd(memoryDir).quiet();
-    await $`git config user.email "memory@opencode.local"`
-      .cwd(memoryDir)
-      .quiet();
-
-    const gitignorePath = path.join(memoryDir, ".gitignore");
-    if (!fs.existsSync(gitignorePath)) {
-      fs.writeFileSync(gitignorePath, "*.index/\n", "utf-8");
-    }
-  } catch (err) {
-    console.error(`[git] Failed to initialize repo: ${(err as Error).message}`);
+  const insideWorkTree = await git(
+    ["rev-parse", "--is-inside-work-tree"],
+    memoryDir,
+  );
+  if (insideWorkTree.ok && insideWorkTree.stdout === "true") {
+    return;
   }
+
+  const init = await git(["init"], memoryDir);
+  if (!init.ok) {
+    console.error(`[git] Failed to initialize repo: ${init.stderr}`);
+    return;
+  }
+
+  await git(["config", "user.name", "OpenCode Memory"], memoryDir);
+  await git(["config", "user.email", "memory@opencode.local"], memoryDir);
 }
 
 /**
@@ -56,7 +72,7 @@ export async function ensureGitRepo(
  * - 校验相对路径不超出 repo 根目录（防止路径穿越）
  * - 仅对具体文件路径 add + commit，避免意外提交整个目录
  *
- * @param operation - 用于 commit message 的操作描述，如 "write: daily/2026-06-06.md"
+ * @param operation - 用于 commit message 的操作描述，如 "memory(global): +1"
  */
 export async function gitCommit(
   operation: string,
@@ -69,15 +85,10 @@ export async function gitCommit(
 
     // 找到真正的仓库根目录（memory 目录可能属于另一个 git 仓库的子目录）
     let repoRoot = memoryDir;
-    try {
-      const root = await $`git rev-parse --show-toplevel`
-        .cwd(memoryDir)
-        .quiet()
-        .text();
-      if (root.trim()) {
-        repoRoot = root.trim();
-      }
-    } catch {}
+    const topLevel = await git(["rev-parse", "--show-toplevel"], memoryDir);
+    if (topLevel.ok && topLevel.stdout) {
+      repoRoot = topLevel.stdout;
+    }
 
     try {
       const relativePath = path.relative(repoRoot, filePath);
@@ -93,7 +104,7 @@ export async function gitCommit(
         return;
       }
 
-      // 收集所有需要 stage 的路径：主文件 + 索引文件
+      // 收集所有需要 stage 的路径：主文件 + 额外文件
       const allPaths = [relativePath];
       for (const extra of extraPaths) {
         const relExtra = path.relative(repoRoot, extra);
@@ -106,27 +117,31 @@ export async function gitCommit(
         }
       }
 
-      // 过滤不存在的文件（如 embedding 引擎未初始化时索引文件未被创建）
-      const existingPaths = allPaths.filter((p) =>
-        fs.existsSync(path.join(repoRoot, p)),
-      );
+      // 保留磁盘存在或已在 git 索引中追踪的路径（支持提交删除操作）
+      const candidatePaths: string[] = [];
+      for (const p of allPaths) {
+        if (fs.existsSync(path.join(repoRoot, p))) {
+          candidatePaths.push(p);
+          continue;
+        }
+        const tracked = await git(
+          ["ls-files", "--error-unmatch", "--", p],
+          repoRoot,
+        );
+        if (tracked.ok) {
+          candidatePaths.push(p);
+        }
+      }
 
-      if (existingPaths.length === 0) {
+      if (candidatePaths.length === 0) {
         return;
       }
 
-      // 过滤被 .gitignore 忽略的路径（如 daily.index 目录），避免 git add 失败
+      // 过滤被 .gitignore 忽略的路径，避免 git add 失败
       const pathsToStage: string[] = [];
-      for (const p of existingPaths) {
-        try {
-          const ignored = await $`git check-ignore -q ${p}`
-            .cwd(repoRoot)
-            .quiet()
-            .nothrow();
-          if (ignored.exitCode !== 0) {
-            pathsToStage.push(p);
-          }
-        } catch {
+      for (const p of candidatePaths) {
+        const ignored = await git(["check-ignore", "-q", "--", p], repoRoot);
+        if (!ignored.ok) {
           pathsToStage.push(p);
         }
       }
@@ -135,20 +150,30 @@ export async function gitCommit(
         return;
       }
 
-      // 一次性 stage 所有路径
-      await $`git add ${pathsToStage}`.cwd(repoRoot).quiet();
-
-      // 检查是否有变更
-      const status = await $`git status --porcelain ${pathsToStage}`
-        .cwd(repoRoot)
-        .text();
-
-      // 无变更时不生成空 commit，避免干扰历史
-      if (!status.trim()) {
+      // 一次性 stage 所有路径（-A 支持同步暂存已删除的追踪文件）
+      const add = await git(["add", "-A", "--", ...pathsToStage], repoRoot);
+      if (!add.ok) {
         return;
       }
 
-      await $`git commit -m ${operation} ${pathsToStage}`.cwd(repoRoot).quiet();
+      // 检查是否有变更
+      const status = await git(
+        ["status", "--porcelain", "--", ...pathsToStage],
+        repoRoot,
+      );
+
+      // 无变更时不生成空 commit，避免干扰历史
+      if (!status.ok || !status.stdout) {
+        return;
+      }
+
+      const commit = await git(
+        ["commit", "-m", operation, "--", ...pathsToStage],
+        repoRoot,
+      );
+      if (!commit.ok && !commit.stderr.includes("nothing to commit")) {
+        console.error(`[git] Commit failed: ${commit.stderr}`);
+      }
     } catch (err) {
       const errorMessage = (err as Error).message;
       if (!errorMessage.includes("nothing to commit")) {

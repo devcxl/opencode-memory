@@ -1,13 +1,18 @@
 import * as os from "node:os";
 import * as path from "node:path";
 import * as fs from "node:fs";
+import type {
+  MemoryConfig,
+  MemoryLimits,
+  ObserverConfig,
+  ObserverModelRef,
+} from "../types.js";
 
 /**
  * 将 JSONC 字符串剥离单行/多行注释与尾部逗号（`,]`、`,}`），
  * 全程尊重双引号字符串字面量，不误伤 `"https://..."` 或字符串内的 `,}`。
  */
 function stripJsoncCommentsAndTrailingCommas(raw: string): string {
-  // Pass 1: 剥离字符串字面量之外的 // 与 /* */ 注释
   let withoutComments = "";
   let inString = false;
   let escaped = false;
@@ -53,14 +58,13 @@ function stripJsoncCommentsAndTrailingCommas(raw: string): string {
         }
         i++;
       }
-      i++; // 跳过 '/'
+      i++;
       continue;
     }
 
     withoutComments += ch;
   }
 
-  // Pass 2: 剥离字符串字面量之外的 trailing comma
   let result = "";
   inString = false;
   escaped = false;
@@ -102,38 +106,27 @@ function stripJsoncCommentsAndTrailingCommas(raw: string): string {
   return result;
 }
 
-/**
- * 解析 opencode.json 配置（兼容 JSONC 注释与 trailing comma）。
- */
 function parseConfigFile(raw: string): unknown {
   return JSON.parse(stripJsoncCommentsAndTrailingCommas(raw));
 }
 
-/** 各常驻记忆文件的字符上限配置 */
-export interface MemoryLimits {
-  memory: number;
-  projectMemory: number;
-  user: number;
-  identity: number;
-}
-
 export const DEFAULT_MEMORY_LIMITS: MemoryLimits = {
-  memory: 6000,
-  projectMemory: 6000,
-  user: 2500,
-  identity: 2500,
+  globalMaxChars: 2000,
+  globalMaxFacts: 30,
+  projectMaxChars: 3000,
+  projectMaxFacts: 40,
+  alwaysOnMaxChars: 2500,
 };
 
-/** 内存插件运行时配置 */
-export interface MemoryConfig {
-  memoryDir: string;
-  limits?: MemoryLimits;
-  compactionFlush?: boolean;
-}
+export const DEFAULT_OBSERVER_CONFIG: ObserverConfig = {
+  enabled: true,
+  cooldownMs: 30_000,
+  minDigestChars: 120,
+  timeoutMs: 12_000,
+};
 
 /**
  * 远程模式已迁出本包。
- *
  * 仍然识别旧的 `mode: "remote"` / `remote` 配置和 `OPM_MODE=remote`，
  * 但只用于抛出迁移错误，绝不静默回退 local。
  */
@@ -158,15 +151,6 @@ export function getMemoryDir(): string {
   return path.join(home, ".config", "opencode", "memory");
 }
 
-/**
- * 从配置文件中查找本插件的 options。
- *
- * 兼容两代配置形状：
- * - V1: `plugin: ["pkg", ["pkg", { ... }]]`
- * - V2: `plugins: ["pkg", { package: "pkg", options: { ... } }]`
- *
- * 后面的条目覆盖前面的条目。
- */
 function findPluginOptions(
   cfg: Record<string, unknown>,
 ): Record<string, unknown> | undefined {
@@ -209,7 +193,7 @@ function findPluginOptions(
   return result;
 }
 
-/** 获取插件配置对象（完整的嵌套 JSON 对象，而非扁平 key） */
+/** 获取插件配置对象（完整的嵌套 JSON 对象） */
 export function getPluginConfigObject(): Record<string, unknown> | undefined {
   const configPath = getOpencodeConfigPath();
 
@@ -237,12 +221,6 @@ export function getPluginConfigObject(): Record<string, unknown> | undefined {
   }
 }
 
-/**
- * 远程模式迁移守卫。
- *
- * 检测旧的插件 options（`mode: "remote"` 或残留的 `remote` 配置块）
- * 与 `OPM_MODE=remote` 环境变量。命中时直接抛错，避免静默以 local 运行。
- */
 function assertLocalOnly(pluginOpts: Record<string, unknown>): void {
   const hasRemoteOptions =
     pluginOpts.mode === "remote" ||
@@ -253,42 +231,91 @@ function assertLocalOnly(pluginOpts: Record<string, unknown>): void {
   }
 }
 
-function parsePositiveInt(value: unknown): number | undefined {
+function parseNonNegativeInt(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
   const rounded = Math.floor(value);
-  return rounded > 0 ? rounded : undefined;
+  return rounded >= 0 ? rounded : undefined;
 }
 
-function parseMemoryLimits(raw: unknown): MemoryLimits | undefined {
+function parsePositiveInt(value: unknown): number | undefined {
+  const parsed = parseNonNegativeInt(value);
+  return parsed !== undefined && parsed > 0 ? parsed : undefined;
+}
+
+function parseLimits(raw: unknown): MemoryLimits {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_MEMORY_LIMITS };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    globalMaxChars:
+      parsePositiveInt(obj.globalMaxChars) ??
+      parsePositiveInt(obj.memory) ??
+      DEFAULT_MEMORY_LIMITS.globalMaxChars,
+    globalMaxFacts:
+      parsePositiveInt(obj.globalMaxFacts) ??
+      DEFAULT_MEMORY_LIMITS.globalMaxFacts,
+    projectMaxChars:
+      parsePositiveInt(obj.projectMaxChars) ??
+      parsePositiveInt(obj.projectMemory) ??
+      DEFAULT_MEMORY_LIMITS.projectMaxChars,
+    projectMaxFacts:
+      parsePositiveInt(obj.projectMaxFacts) ??
+      DEFAULT_MEMORY_LIMITS.projectMaxFacts,
+    alwaysOnMaxChars:
+      parsePositiveInt(obj.alwaysOnMaxChars) ??
+      DEFAULT_MEMORY_LIMITS.alwaysOnMaxChars,
+  };
+}
+
+function parseObserverModel(raw: unknown): ObserverModelRef | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const obj = raw as Record<string, unknown>;
-  const memory = parsePositiveInt(obj.memory);
-  const projectMemory = parsePositiveInt(obj.projectMemory);
-  const user = parsePositiveInt(obj.user);
-  const identity = parsePositiveInt(obj.identity);
-
   if (
-    memory === undefined &&
-    projectMemory === undefined &&
-    user === undefined &&
-    identity === undefined
+    typeof obj.providerID === "string" &&
+    obj.providerID.trim() &&
+    typeof obj.id === "string" &&
+    obj.id.trim()
   ) {
-    return undefined;
+    return {
+      providerID: obj.providerID.trim(),
+      id: obj.id.trim(),
+      ...(typeof obj.variant === "string" && obj.variant.trim()
+        ? { variant: obj.variant.trim() }
+        : {}),
+    };
   }
+  return undefined;
+}
 
+function parseObserverConfig(raw: unknown): ObserverConfig {
+  if (typeof raw === "boolean") {
+    return { ...DEFAULT_OBSERVER_CONFIG, enabled: raw };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_OBSERVER_CONFIG };
+  }
+  const obj = raw as Record<string, unknown>;
+  const model = parseObserverModel(obj.model);
   return {
-    memory: memory ?? DEFAULT_MEMORY_LIMITS.memory,
-    projectMemory: projectMemory ?? DEFAULT_MEMORY_LIMITS.projectMemory,
-    user: user ?? DEFAULT_MEMORY_LIMITS.user,
-    identity: identity ?? DEFAULT_MEMORY_LIMITS.identity,
+    enabled:
+      typeof obj.enabled === "boolean"
+        ? obj.enabled
+        : DEFAULT_OBSERVER_CONFIG.enabled,
+    cooldownMs:
+      parseNonNegativeInt(obj.cooldownMs) ?? DEFAULT_OBSERVER_CONFIG.cooldownMs,
+    minDigestChars:
+      parseNonNegativeInt(obj.minDigestChars) ??
+      DEFAULT_OBSERVER_CONFIG.minDigestChars,
+    timeoutMs:
+      parsePositiveInt(obj.timeoutMs) ?? DEFAULT_OBSERVER_CONFIG.timeoutMs,
+    ...(model ? { model } : {}),
   };
 }
 
 /**
- * 生成运行时配置对象。
- *
- * 插件 options 覆盖 opencode.json 中的同名配置。配置只描述本地文件位置；
- * 远程配置会在解析阶段被迁移守卫拒绝。
+ * 生成 v3 运行时配置对象。
+ * 插件 options 覆盖 opencode.json 中的同名配置；远程配置会被迁移守卫直接拒绝。
  */
 export function loadConfig(overrides?: Record<string, unknown>): MemoryConfig {
   const pluginOpts: Record<string, unknown> = {
@@ -298,40 +325,16 @@ export function loadConfig(overrides?: Record<string, unknown>): MemoryConfig {
 
   assertLocalOnly(pluginOpts);
 
-  const limits = parseMemoryLimits(pluginOpts.limits);
-  const compactionFlush =
-    typeof pluginOpts.compactionFlush === "boolean"
-      ? pluginOpts.compactionFlush
-      : undefined;
-
   return {
     memoryDir: getMemoryDir(),
-    ...(limits ? { limits } : {}),
-    ...(compactionFlush !== undefined ? { compactionFlush } : {}),
+    limits: parseLimits(pluginOpts.limits),
+    observer: parseObserverConfig(pluginOpts.observer),
   };
 }
 
 /** 获取 opencode 配置文件路径 */
 export function getOpencodeConfigPath(): string {
   return path.join(getHomeDir(), ".config", "opencode", "opencode.json");
-}
-
-/** 从 opencode 配置文件读取本插件配置选项 */
-export function getPluginConfigOption(key: string): string | undefined {
-  const opts = getPluginConfigObject();
-  if (!opts || !(key in opts)) return undefined;
-  return String(opts[key]);
-}
-
-/** 检测系统 locale 是否为中文 */
-export function isZhLocale(): boolean {
-  const lang = (
-    process.env.LANG ||
-    process.env.LC_ALL ||
-    process.env.LC_CTYPE ||
-    ""
-  ).toLowerCase();
-  return lang.startsWith("zh");
 }
 
 /** 检查是否启用 debug 日志 */

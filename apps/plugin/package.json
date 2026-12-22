@@ -1,7 +1,7 @@
 {
   "name": "@devcxl/opencode-memory",
-  "version": "2.0.0-rc.1",
-  "description": "Markdown-based memory plugin for OpenCode V2 (local mode)",
+  "version": "3.0.0-rc.1",
+  "description": "Zero-friction silent observer Markdown memory plugin for OpenCode V2",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "tsc && cp src/instructions/*.md dist/instructions/",
+    "build": "tsc",
     "dev": "tsc --watch",
     "test": "bun test",
     "typecheck": "tsc --noEmit"
@@ -35,13 +35,6 @@
   "dependencies": {
     "@opencode/plugin": "^2.3.2",
     "zod": "^4.6.7"
-  },
-  "optionalDependencies": {
-    "@huggingface/transformers": "4.3.2",
-    "vectra": "^0.15.0"
-  },
-  "overrides": {
-    "onnxruntime-node": "1.23.2"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

@@ -1,66 +1,53 @@
 /**
- * V2 插件测试夹具。
- *
- * 用一个最小的 fake Plugin.Context 驱动 `setup`，捕获注册的
- * tool / command / hook / event 订阅，供测试直接调用。
+ * V2/V3 插件测试夹具。
+ * 用最小 fake Plugin.Context 驱动 `setup`，支持模拟 session.context / experimental.idle / compaction / context / tool。
  */
 
 export interface V2HarnessOptions {
-  /** session.get 返回的目录，用于项目解析 */
   projectDirectory?: string;
-  /** 插件 options */
   options?: Record<string, unknown>;
+  /** 模拟 session.get 返回的 parentID（非空表示 subagent 子会话） */
+  parentID?: string;
+  /** 模拟 ctx.session.context({ sessionID }) 返回的消息列表 */
+  sessionMessages?: Array<any>;
   /** 模拟 ctx.experimental.generate.text */
   generateText?: (
     input: { prompt: string; model?: unknown },
     requestOptions?: { signal?: AbortSignal },
   ) => Promise<{ text: string }>;
-  /** 捕获 ctx.session.prompt 调用 */
-  onSessionPrompt?: (input: {
-    sessionID: string;
-    text: string;
-    delivery?: string;
-  }) => void;
 }
 
 export interface V2Harness {
-  /** 调用 memory 工具，返回 content 字符串 */
   executeMemory(
     args: Record<string, unknown>,
     sessionID?: string,
   ): Promise<string>;
-  /** 触发 context hook，返回注入的 system 文本 */
   buildSystem(sessionID?: string): Promise<string>;
-  /** 触发 context hook，返回拆分后的 SystemPart 列表 */
   buildSystemParts(
     sessionID?: string,
   ): Promise<Array<{ type: "text"; text: string }>>;
-  /** 触发 compaction hook */
+  runContextHook(
+    sessionID?: string,
+    messages?: Array<{
+      id?: string;
+      role: string;
+      content: string | Array<{ type: string; text?: string }>;
+    }>,
+  ): Promise<{
+    system: Array<{ type: "text"; text: string }>;
+    messages: Array<any>;
+  }>;
+  triggerIdle(sessionID?: string): Promise<void>;
   triggerCompaction(
     sessionID?: string,
     messages?: Array<{ role: string; content: unknown }>,
   ): Promise<{ system: Array<{ type: "text"; text: string }> }>;
-  /** 推送一条订阅事件（如 session.deleted） */
+  setSessionMessages(messages: Array<any>): void;
   emitEvent(event: {
     type: string;
     data: Record<string, unknown>;
   }): Promise<void>;
-  /** 执行已注册的 memory-init 命令 */
-  runMemoryInit(sessionID?: string, text?: string): Promise<void>;
-  /** 执行任意已注册的命令 */
-  runCommand(name: string, sessionID?: string, text?: string): Promise<void>;
-  /** 触发 tool.execute.after */
-  triggerToolAfter(
-    tool: string,
-    input: unknown,
-    sessionID?: string,
-    status?: "completed" | "error",
-  ): Promise<void>;
-  /** 注册的命令名 */
-  commandNames(): string[];
-  /** 已捕获的 memory 工具定义 */
   memoryTool(): any;
-  /** 停止事件订阅并执行 cleanup */
   cleanup(): Promise<void>;
 }
 
@@ -71,10 +58,6 @@ interface ToolDefinition {
   execute: (input: any, context: any) => Promise<{ content?: string }>;
 }
 
-/**
- * 启动插件并返回测试夹具。
- * `plugin` 应传入 `import("../src/index.js").default`。
- */
 export async function createV2Harness(
   plugin: {
     id: string;
@@ -84,9 +67,8 @@ export async function createV2Harness(
 ): Promise<V2Harness> {
   const projectDirectory = options.projectDirectory ?? "/tmp/test-project";
   const tools: ToolDefinition[] = [];
-  const toolHooks: Record<string, (event: any) => unknown> = {};
   const sessionHooks: Record<string, (event: any) => unknown> = {};
-  const commandDefs: Array<{ name: string; execute: (input: any) => any }> = [];
+  let currentSessionMessages = [...(options.sessionMessages ?? [])];
 
   const controller = new AbortController();
   const eventQueue: Array<{ type: string; data: Record<string, unknown> }> = [];
@@ -103,18 +85,12 @@ export async function createV2Harness(
         canonical: projectDirectory,
       },
     },
-    storage: {
-      get: async () => undefined,
-      set: async () => {},
-      remove: async () => {},
-      scan: async () => ({ entries: [] }),
-    },
     experimental: {
       generate: {
         text:
           options.generateText ??
           (async () => ({
-            text: "NO_MEMORY",
+            text: '{"ops":[]}',
           })),
       },
     },
@@ -123,14 +99,10 @@ export async function createV2Harness(
         location: { directory: projectDirectory },
         subpath: undefined,
         projectID: "test-project",
+        model: { providerID: "test", id: "test-model" },
+        ...(options.parentID ? { parentID: options.parentID } : {}),
       }),
-      prompt: async (input: {
-        sessionID: string;
-        text: string;
-        delivery?: string;
-      }) => {
-        options.onSessionPrompt?.(input);
-      },
+      context: async () => currentSessionMessages,
       hook: async (name: string, callback: (event: any) => unknown) => {
         sessionHooks[name] = callback;
         return { dispose: async () => {} };
@@ -148,20 +120,7 @@ export async function createV2Harness(
         });
         return { dispose: async () => {} };
       },
-      hook: async (name: string, callback: (event: any) => unknown) => {
-        toolHooks[name] = callback;
-        return { dispose: async () => {} };
-      },
-    },
-    command: {
-      transform: async (callback: (editor: any) => void) => {
-        callback({
-          add: (definition: any) => commandDefs.push(definition),
-        });
-        return { dispose: async () => {} };
-      },
-      list: async () => [],
-      reload: async () => {},
+      hook: async () => ({ dispose: async () => {} }),
     },
     event: {
       subscribe: () => ({
@@ -220,6 +179,11 @@ export async function createV2Harness(
     },
 
     async buildSystemParts(sessionID = "test-session") {
+      const res = await this.runContextHook(sessionID, []);
+      return res.system;
+    },
+
+    async runContextHook(sessionID = "test-session", messages = []) {
       const hook = sessionHooks.context;
       if (!hook) throw new Error("context hook was not registered");
       const event = {
@@ -227,12 +191,20 @@ export async function createV2Harness(
         agent: "build",
         model: { providerID: "test", id: "test-model" },
         system: [] as Array<{ type: "text"; text: string }>,
-        messages: [],
+        messages: [...messages],
         options: {},
         tools: {},
       };
       await hook(event);
-      return event.system;
+      return { system: event.system, messages: event.messages };
+    },
+
+    async triggerIdle(sessionID = "test-session") {
+      const hook = sessionHooks["experimental.idle"];
+      if (!hook) throw new Error("experimental.idle hook was not registered");
+      await hook({ sessionID, background: [] });
+      // 等待后台 void 异步任务完成一个事件循环周期
+      await new Promise((r) => setTimeout(r, 40));
     },
 
     async triggerCompaction(sessionID = "test-session", messages = []) {
@@ -251,65 +223,16 @@ export async function createV2Harness(
       return { system: event.system };
     },
 
+    setSessionMessages(messages: Array<any>) {
+      currentSessionMessages = [...messages];
+    },
+
     async emitEvent(event) {
       eventQueue.push(event);
       const wake = wakeEventWaiter;
       wakeEventWaiter = null;
       wake?.();
       await new Promise((r) => setTimeout(r, 10));
-    },
-
-    async runMemoryInit(sessionID = "test-session", text = "") {
-      await this.runCommand("memory-init", sessionID, text);
-    },
-
-    async runCommand(name: string, sessionID = "test-session", text = "") {
-      const command = commandDefs.find(
-        (definition) => definition.name === name,
-      );
-      if (!command) throw new Error(`${name} command was not registered`);
-      await command.execute({
-        sessionID,
-        prompt: { text },
-        delivery: "steer",
-      });
-    },
-
-    async triggerToolAfter(
-      tool: string,
-      input: unknown,
-      sessionID = "test-session",
-      status: "completed" | "error" = "completed",
-    ) {
-      const hook = toolHooks["execute.after"];
-      if (!hook) throw new Error("execute.after hook was not registered");
-      const event =
-        status === "completed"
-          ? {
-              tool,
-              input,
-              sessionID,
-              agent: "build",
-              messageID: "msg_test",
-              id: "call_test",
-              status,
-              result: { content: "" },
-            }
-          : {
-              tool,
-              input,
-              sessionID,
-              agent: "build",
-              messageID: "msg_test",
-              id: "call_test",
-              status,
-              error: { message: "failed" },
-            };
-      await hook(event);
-    },
-
-    commandNames() {
-      return commandDefs.map((definition) => definition.name);
     },
 
     memoryTool() {

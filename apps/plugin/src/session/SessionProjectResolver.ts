@@ -18,7 +18,7 @@ export class SessionProjectResolver {
 
   constructor(private readonly ctx: PluginContext) {}
 
-  /** 读取（并缓存）session 所属项目；失败时降级为全局 */
+  /** 读取（并缓存）session 所属项目；失败时降级为全局且不缓存失败结果 */
   async resolve(sessionID: string): Promise<string | null> {
     if (this.cache.has(sessionID)) {
       return this.cache.get(sessionID) ?? null;
@@ -29,7 +29,7 @@ export class SessionProjectResolver {
       const directory = session.subpath
         ? path.resolve(session.location.directory, session.subpath)
         : session.location.directory;
-      const project = detectProject(directory);
+      const project = await detectProject(directory);
       this.cache.set(sessionID, project);
       return project;
     } catch (error) {
@@ -37,19 +37,18 @@ export class SessionProjectResolver {
         `[opencode-memory] Failed to resolve project for session ${sessionID}:`,
         error instanceof Error ? error.message : error,
       );
-      this.cache.set(sessionID, null);
       return null;
     }
   }
 
   /** 用事件自带的 location 直接登记，避免额外一次 session.get */
-  setFromDirectory(
+  async setFromDirectory(
     sessionID: string,
     directory: string,
     subpath?: string,
-  ): string | null {
+  ): Promise<string | null> {
     const target = subpath ? path.resolve(directory, subpath) : directory;
-    const project = detectProject(target);
+    const project = await detectProject(target);
     this.cache.set(sessionID, project);
     return project;
   }
