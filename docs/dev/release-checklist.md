@@ -1,5 +1,8 @@
 # RC 验收清单与安装 Smoke 指南（2.0.0-rc.1）
 
+> ⚠️ **历史存档**：本清单针对 2.0.0-rc.1 / v2.1 实现，尚未按当前 3.x silent observer 架构重写。
+> 当前架构与运行路径见 [architecture.md](../architecture.md) 与 [architecture-flow.md](./architecture-flow.md)。
+
 > 适用: `@devcxl/opencode-memory` V2 线 RC 验收 | 更新日期: 2026-11-15
 > 前置决策: #10（RC 门禁）、#11（验证矩阵）、#12（回滚策略）、#24（本清单）
 > 配套文档: [回滚 Runbook](./rollback-runbook.md) · [迁移指南](../migration-v2.md) · [发布说明模板](./release-notes-templates.md) · [本地插件流程](./architecture-flow.md)
@@ -225,10 +228,10 @@ bun apps/plugin/src/release/verifyDistTagsCli.ts 2.0.0-rc.1 rc "$RC_ROOT/evidenc
    确认命令与顺序正确（**不碰生产 npm**）。
 3. 确认 V1 视角不变：`npm view @devcxl/opencode-memory dist-tags` 里 `latest` 仍是 `1.2.1`。
 
-| ID  | 步骤                                             | 预期结果                                          | 证据        | PASS 判定                     |
-| --- | ------------------------------------------------ | ------------------------------------------------- | ----------- | ----------------------------- |
-| S14 | 配置精确 `2.0.0-rc.1` 后重启                       | 插件仍加载，`M(list)` 可用                        | 输出        | 加载成功且工具可用            |
-| S15 | 本地 registry 上演练 `dist-tag add` / `rm` / `deprecate` | 三步都成功，tag 指向随命令变化，版本内容不变 | 命令输出    | 三步无报错且指向符合预期      |
+| ID  | 步骤                                                     | 预期结果                                     | 证据     | PASS 判定                |
+| --- | -------------------------------------------------------- | -------------------------------------------- | -------- | ------------------------ |
+| S14 | 配置精确 `2.0.0-rc.1` 后重启                             | 插件仍加载，`M(list)` 可用                   | 输出     | 加载成功且工具可用       |
+| S15 | 本地 registry 上演练 `dist-tag add` / `rm` / `deprecate` | 三步都成功，tag 指向随命令变化，版本内容不变 | 命令输出 | 三步无报错且指向符合预期 |
 
 命令与判据见 [回滚 Runbook §7](./rollback-runbook.md#7-rc-阶段演练不碰生产)。
 演练只验证"命令与顺序正确"，不验证生产 registry 状态。
@@ -277,17 +280,17 @@ bun apps/plugin/src/release/verifyDistTagsCli.ts 2.0.0-rc.1 rc "$RC_ROOT/evidenc
 
 ### D. `memory` 六动作
 
-| ID  | 步骤 / 命令                                                                                                      | 预期结果                                                                                               | 证据                 | PASS 判定                                         |
-| --- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------- |
+| ID  | 步骤 / 命令                                                                                                      | 预期结果                                                                                                   | 证据                 | PASS 判定                                         |
+| --- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------- |
 | D1  | `M({ action: "read", target: "memory" })`，其余 target 同法                                                      | memory / identity / user / daily 都返回内容；不存在的 daily 返回 `<scopeTag> <文件名> not found or empty.` | 四次返回             | 四个 target 都有可理解结果，无原始异常            |
-| D2  | 连续两次 `M({ action: "write", target: "memory", content: "..." })`                                              | 默认追加，文件出现两条带时间戳的条目                                                                   | 文件内容             | 两条都在，且各有时间戳                            |
-| D3  | `M({ action: "write", target: "memory", content: "only", mode: "overwrite" })`                                   | 文件只剩新内容                                                                                         | 文件内容             | 旧条目全部消失且文件完整                          |
-| D4  | `M({ action: "write", target: "daily", content: "..." })`，再指定 `date: "2026-11-14"`                           | 默认写到当天 `daily/YYYY-MM-DD.md`；显式 date 写到指定日期                                             | `ls "$MEM/daily"`    | 两个文件都存在且内容对应                          |
-| D5  | `M({ action: "write", target: "memory", scope: "project", content: "..." })`；再写 `scope: "global"`             | 项目写入 `$MEM/projects/<owner>/<repo>/MEMORY.md`；全局写根 `MEMORY.md`                                | 两处文件内容         | 路径与内容都正确（项目未检测到时应落全局，见 P5） |
-| D6  | `M({ action: "edit", target: "memory", oldString: "<存在的片段>", newString: "..." })`；再用不存在的 `oldString` | 第一次替换成功；第二次返回错误且文件不变                                                               | 两次返回 + 文件 sha1 | 首次成功；失败那次报错且 sha1 不变                |
-| D7  | 先 `read` 取一条时间戳，`M({ action: "delete", target: "daily", timestamp: "<ts>" })`                            | 该条被删除，同文件其他条目保留                                                                         | 删除前后文件内容     | 只少一条，其余完整                                |
-| D8  | `M({ action: "search", query: "<确定存在的关键词>" })`；加 `period: "YYYY-MM"`                                   | 返回结果、相关度分数、时间戳；period 过滤生效                                                          | 返回原文             | 有结果含分数与时间戳，且 period 外的条目不出现    |
-| D9  | `M({ action: "list" })`；`M({ action: "list", period: "YYYY-MM" })`；在空 HOME 上再跑一次                        | 概览按月分组；period 返回明细；空目录返回空结果或 `No daily logs found ...`                            | 三次返回             | 三种形态都对，空目录不抛异常                      |
+| D2  | 连续两次 `M({ action: "write", target: "memory", content: "..." })`                                              | 默认追加，文件出现两条带时间戳的条目                                                                       | 文件内容             | 两条都在，且各有时间戳                            |
+| D3  | `M({ action: "write", target: "memory", content: "only", mode: "overwrite" })`                                   | 文件只剩新内容                                                                                             | 文件内容             | 旧条目全部消失且文件完整                          |
+| D4  | `M({ action: "write", target: "daily", content: "..." })`，再指定 `date: "2026-11-14"`                           | 默认写到当天 `daily/YYYY-MM-DD.md`；显式 date 写到指定日期                                                 | `ls "$MEM/daily"`    | 两个文件都存在且内容对应                          |
+| D5  | `M({ action: "write", target: "memory", scope: "project", content: "..." })`；再写 `scope: "global"`             | 项目写入 `$MEM/projects/<owner>/<repo>/MEMORY.md`；全局写根 `MEMORY.md`                                    | 两处文件内容         | 路径与内容都正确（项目未检测到时应落全局，见 P5） |
+| D6  | `M({ action: "edit", target: "memory", oldString: "<存在的片段>", newString: "..." })`；再用不存在的 `oldString` | 第一次替换成功；第二次返回错误且文件不变                                                                   | 两次返回 + 文件 sha1 | 首次成功；失败那次报错且 sha1 不变                |
+| D7  | 先 `read` 取一条时间戳，`M({ action: "delete", target: "daily", timestamp: "<ts>" })`                            | 该条被删除，同文件其他条目保留                                                                             | 删除前后文件内容     | 只少一条，其余完整                                |
+| D8  | `M({ action: "search", query: "<确定存在的关键词>" })`；加 `period: "YYYY-MM"`                                   | 返回结果、相关度分数、时间戳；period 过滤生效                                                              | 返回原文             | 有结果含分数与时间戳，且 period 外的条目不出现    |
+| D9  | `M({ action: "list" })`；`M({ action: "list", period: "YYYY-MM" })`；在空 HOME 上再跑一次                        | 概览按月分组；period 返回明细；空目录返回空结果或 `No daily logs found ...`                                | 三次返回             | 三种形态都对，空目录不抛异常                      |
 
 D8 首次调用会下载 embedding 模型，先做一次 warmup 再计时；warmup 失败即视为依赖或网络问题，单独记录。
 
@@ -311,13 +314,13 @@ D8 首次调用会下载 embedding 模型，先做一次 warmup 再计时；warm
 
 ### G. Daily reminder 与会话生命周期
 
-| ID  | 步骤 / 命令                                                          | 预期结果                                                               | 证据            | PASS 判定                         |
-| --- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------- | --------------------------------- |
-| G1  | 写一次 `memory`（非 daily），再发一次请求                            | `CTX` 出现 `## Memory Reminder` 段，提示调用 `write` + `target: daily` | CTX 片段        | 提醒段出现且文案匹配              |
-| G2  | 写 daily 后再发一次请求                                              | 提醒消失                                                               | CTX 片段        | 不再出现 `## Memory Reminder`     |
-| G3  | 删除该 session，新建 session 发请求                                  | 新 session 无提醒、无旧状态                                            | 请求结果        | 无提醒                            |
-| G4  | 完全退出并重启 OpenCode（有 `service restart` 子命令也可用），再发请求与 `M(list)` | 工具仍注册、命令仍在，`CTX` 只出现一次 Memory 段，无重复订阅迹象 | 请求结果 + 日志 | 工具可用且无重复段落/重复注册日志 |
-| G5  | `记录` 长会话：连续 100+ 次 `M(list)`                                | 不崩溃、内存不持续增长（观察 RSS 量级）                                | 进程 RSS        | 无崩溃；增长幅度可解释            |
+| ID  | 步骤 / 命令                                                                        | 预期结果                                                               | 证据            | PASS 判定                         |
+| --- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------- | --------------------------------- |
+| G1  | 写一次 `memory`（非 daily），再发一次请求                                          | `CTX` 出现 `## Memory Reminder` 段，提示调用 `write` + `target: daily` | CTX 片段        | 提醒段出现且文案匹配              |
+| G2  | 写 daily 后再发一次请求                                                            | 提醒消失                                                               | CTX 片段        | 不再出现 `## Memory Reminder`     |
+| G3  | 删除该 session，新建 session 发请求                                                | 新 session 无提醒、无旧状态                                            | 请求结果        | 无提醒                            |
+| G4  | 完全退出并重启 OpenCode（有 `service restart` 子命令也可用），再发请求与 `M(list)` | 工具仍注册、命令仍在，`CTX` 只出现一次 Memory 段，无重复订阅迹象       | 请求结果 + 日志 | 工具可用且无重复段落/重复注册日志 |
+| G5  | `记录` 长会话：连续 100+ 次 `M(list)`                                              | 不崩溃、内存不持续增长（观察 RSS 量级）                                | 进程 RSS        | 无崩溃；增长幅度可解释            |
 
 ### H. 从 `1.2.1` 迁移（E3）
 
@@ -344,16 +347,16 @@ I1 需要一份干净 HOME（E5 独立目录），不要复用 E1 的插件目�
 
 ### J. 包与 registry 卫生
 
-| ID  | 步骤 / 命令                                                                                                  | 预期结果                                                                                    | 证据           | PASS 判定                                  |
-| --- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------ |
-| J1  | G5 的 `npm pack --dry-run` 输出                                                                              | 只有 `dist/**` 与 `package.json`                                                            | 文件清单       | 无 `src`/`tests`/`docs`/`apps`/远程残留    |
-| J2  | 根与包版本：G9                                                                                               | 两者都等于 `2.0.0-rc.1`                                                                     | 两行输出       | 相等且等于发布版本                         |
-| J3  | `rg -n "opencode-memory@latest\|npm i @devcxl/opencode-memory[^@]" README.md README.zh.md docs`              | 没有把 `latest` 当成 V2 安装方式的说法                                                      | 输出           | 0 匹配                                     |
-| J4  | `记录` rc 版本页有没有安装指引：`tar -tzf <registry tarball> \| rg -n "README"`                          | tarball 内含 `README.md`                                                                    | tarball 清单   | 含 `README.md`；缺失时开 S3 issue 并记录   |
-| J5  | §4.3 dist-tags                                                                                               | `latest=1.2.1`、`rc=2.0.0-rc.1`                                                             | dist-tags.json | 严格匹配                                   |
-| J6  | GitHub Release：tag `v2.0.0-rc.1`、勾选 prerelease、正文用模板                                               | tag 与包版本一致；是 prerelease；正文含 `@2.0.0-rc.1` 或 `@rc`，且写明 macOS/Windows 未验证 | Release 链接   | 三项都满足                                 |
-| J7  | `记录` provenance：`npm view @devcxl/opencode-memory@2.0.0-rc.1 dist.attestations` 或 `npm audit signatures` | 有 attestations，或发布说明里写明未启用                                                     | 输出 + 说明    | 二者之一成立即可                           |
-| J8  | 默认 npm 页面（`latest` = 1.2.x）仍指向 V2 安装写法：`npm view @devcxl/opencode-memory readme \| rg -n "opencode-memory@v2\|plugins"` | 命中 V1/V2 分流说明，且不含"latest 即 V2"的表述 | 输出 | 命中 `@v2` 或 `plugins`，且无 `latest` 指向 V2 的说法 |
+| ID  | 步骤 / 命令                                                                                                                           | 预期结果                                                                                    | 证据           | PASS 判定                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------- | ----------------------------------------------------- |
+| J1  | G5 的 `npm pack --dry-run` 输出                                                                                                       | 只有 `dist/**` 与 `package.json`                                                            | 文件清单       | 无 `src`/`tests`/`docs`/`apps`/远程残留               |
+| J2  | 根与包版本：G9                                                                                                                        | 两者都等于 `2.0.0-rc.1`                                                                     | 两行输出       | 相等且等于发布版本                                    |
+| J3  | `rg -n "opencode-memory@latest\|npm i @devcxl/opencode-memory[^@]" README.md README.zh.md docs`                                       | 没有把 `latest` 当成 V2 安装方式的说法                                                      | 输出           | 0 匹配                                                |
+| J4  | `记录` rc 版本页有没有安装指引：`tar -tzf <registry tarball> \| rg -n "README"`                                                       | tarball 内含 `README.md`                                                                    | tarball 清单   | 含 `README.md`；缺失时开 S3 issue 并记录              |
+| J5  | §4.3 dist-tags                                                                                                                        | `latest=1.2.1`、`rc=2.0.0-rc.1`                                                             | dist-tags.json | 严格匹配                                              |
+| J6  | GitHub Release：tag `v2.0.0-rc.1`、勾选 prerelease、正文用模板                                                                        | tag 与包版本一致；是 prerelease；正文含 `@2.0.0-rc.1` 或 `@rc`，且写明 macOS/Windows 未验证 | Release 链接   | 三项都满足                                            |
+| J7  | `记录` provenance：`npm view @devcxl/opencode-memory@2.0.0-rc.1 dist.attestations` 或 `npm audit signatures`                          | 有 attestations，或发布说明里写明未启用                                                     | 输出 + 说明    | 二者之一成立即可                                      |
+| J8  | 默认 npm 页面（`latest` = 1.2.x）仍指向 V2 安装写法：`npm view @devcxl/opencode-memory readme \| rg -n "opencode-memory@v2\|plugins"` | 命中 V1/V2 分流说明，且不含"latest 即 V2"的表述                                             | 输出           | 命中 `@v2` 或 `plugins`，且无 `latest` 指向 V2 的说法 |
 
 J4 已知情况：仓库包目录 `apps/plugin` 没有 `README.md`，npm 只会收录包根目录的 README（已用
 `npm pack --dry-run` 确认 tarball 里只有 `package.json` 与 `dist/**`）。这不影响 J8 的默认页面

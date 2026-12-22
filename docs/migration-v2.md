@@ -1,5 +1,8 @@
 # 迁移指南：V1 → V2（2.0.0）
 
+> ⚠️ **历史存档**：本指南描述 V1 → 2.0.x 迁移；当前 3.x 同样仅支持 OpenCode V2（`plugins` 键），
+> 3.x 架构见 [architecture.md](./architecture.md)。
+
 > 适用：`@devcxl/opencode-memory` 1.2.x → 2.0.x | 更新日期: 2026-11-15
 
 本仓库的 2.0.0 是 **OpenCode V2-only、local-only** 的版本。V1 插件在 OpenCode V2 里不会加载，

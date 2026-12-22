@@ -9,7 +9,7 @@
 
 [English](./README.md) | [中文](./README.zh.md)
 
-Local-only, markdown-based memory plugin for OpenCode.
+Local-only, Markdown-based memory plugin for OpenCode. Silent background observer with a compact live-fact table.
 
 </div>
 
@@ -18,16 +18,20 @@ Local-only, markdown-based memory plugin for OpenCode.
 This package ships two incompatible plugin lines. Pick by **OpenCode** version, not by
 "newest is best":
 
-| Your OpenCode | Install                                                   | Config key | Package version                              |
-| ------------- | --------------------------------------------------------- | ---------- | -------------------------------------------- |
-| V1            | `plugin: ["@devcxl/opencode-memory"]` or pin `@1.2.1`     | `plugin`   | `latest` → `1.2.1` (V1 maintenance line)     |
-| V2 (≥ 2.3.x)  | `plugins: ["@devcxl/opencode-memory@v2"]` or pin `@2.0.0` | `plugins`  | `v2` → `2.0.x`, `rc` → current V2 prerelease |
+| Your OpenCode                       | Install                                                   | Config key | Package version                               |
+| ----------------------------------- | --------------------------------------------------------- | ---------- | --------------------------------------------- |
+| V1                                  | `plugin: ["@devcxl/opencode-memory"]` or pin `@1.2.1`     | `plugin`   | `latest` → `1.2.1` (V1 maintenance line)      |
+| V2 (≥ 2.3.x)                        | `plugins: ["@devcxl/opencode-memory@v3"]` or pin `@3.0.0` | `plugins`  | `v3` → `3.0.x`, `rc` → current 3.x prerelease |
+| V2 (≥ 2.3.x), previous architecture | `plugins: ["@devcxl/opencode-memory@v2"]` or pin `@2.0.0` | `plugins`  | `v2` → `2.0.x` (v2.1 vector/daily line)       |
 
 `latest` stays on the V1 line on purpose: V1 users are auto-updated from `latest`, and a
-V2-only package would not load in V1. OpenCode V2 users must use `@v2` or an exact `2.x`
-version.
+V2-only package would not load in V1. OpenCode V2 users should use `@v3` (or an exact `3.x`
+version); `@v2` remains available only for the previous 2.0.x architecture.
+Before the first stable 3.0.0 release, install the prerelease with `@rc` or pin the exact
+`3.0.0-rc.1` version.
 
-- Requires **OpenCode 2.3.x** (runtime dependency `@opencode/plugin@^2.3.0`).
+- Requires **OpenCode 2.3.x** (runtime dependency `@opencode/plugin@^2.3.2`).
+- Runtime dependencies are only `@opencode/plugin` and `zod` — no ONNX, no vector database.
 - **Linux is verified; macOS and Windows are unverified.**
 - **Local mode only.** There is no remote provider, Worker, web console or shared package
   in this repository.
@@ -47,16 +51,18 @@ Add to your OpenCode V2 configuration at `~/.config/opencode/opencode.json`:
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@devcxl/opencode-memory@v2"],
+  "plugins": ["@devcxl/opencode-memory@v3"],
 }
 ```
+
+Before the first stable 3.0.0 release, use `@rc` or pin `@3.0.0-rc.1`.
 
 Pin an exact version when you want reproducible installs:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@devcxl/opencode-memory@2.0.0"],
+  "plugins": ["@devcxl/opencode-memory@3.0.0"],
 }
 ```
 
@@ -73,50 +79,88 @@ Notes:
 
 - V2 reads `plugins` (plural). A leftover `plugin` key is ignored by V2, so the plugin
   never loads and nothing tells you why.
-- `@v2` is a dist-tag, not an exact version: OpenCode checks unpinned npm plugins for
-  updates. Pin `@2.0.0` for repeatable installs.
+- `@v3` is a dist-tag, not an exact version: OpenCode checks unpinned npm plugins for
+  updates. Pin `@3.0.0` for repeatable installs.
 - `opencode plugin list` shows the installed version; `opencode plugin check` looks for
-  update candidates (`opencode plugin add @devcxl/opencode-memory@v2` also works).
+  update candidates (`opencode plugin add @devcxl/opencode-memory@v3` also works).
 - Local plugin paths in V2 must point at a directory.
-- Keep `optionalDependencies` (`vectra`, `@huggingface/transformers`) installed. Semantic
-  `search` needs them; `--omit=optional` breaks it.
 
-### Embedding options (optional)
+### Options (optional)
 
-The only plugin options left are local embedding settings. Do not pass `mode` or `remote`;
-`mode: "remote"` is a migration error.
-
-In the object form the `package` field is also a package spec: keep `@v2` (or an exact
-version) in it. Omitting the version resolves to `latest`, which is the V1 line.
+Both `limits` and `observer` can be configured through plugin `options`. In the object form
+the `package` field is also a package spec: keep `@v3` (or an exact version) in it. Omitting
+the version resolves to `latest`, which is the V1 line.
 
 ```jsonc
 {
   "plugins": [
     {
-      "package": "@devcxl/opencode-memory@v2",
+      "package": "@devcxl/opencode-memory@v3",
       "options": {
-        "embeddingModel": "jina-embeddings-v2-base-zh", // or nomic-embed-text-v1.5
-        "dtype": "fp32", // fp32 | fp16 | q8 | q4 | int8 | uint8
+        "limits": {
+          "globalMaxChars": 2000,
+          "globalMaxFacts": 30,
+          "projectMaxChars": 3000,
+          "projectMaxFacts": 40,
+          "alwaysOnMaxChars": 2500,
+        },
+        "observer": {
+          "enabled": true,
+          "cooldownMs": 30000,
+          "minDigestChars": 120,
+          "timeoutMs": 12000,
+          // Optional dedicated model:
+          // "model": { "providerID": "provider", "id": "model" }
+        },
       },
     },
   ],
 }
 ```
 
-Defaults: `nomic-embed-text-v1.5`, `fp32`, except that a Chinese system locale selects
-`jina-embeddings-v2-base-zh`. Environment overrides: `OPM_EMBEDDING_MODEL`,
-`OPM_EMBEDDING_DTYPE`, `OPM_DEBUG=1` for debug logs.
+| Option                    | Default               | Purpose                                                    |
+| ------------------------- | --------------------- | ---------------------------------------------------------- |
+| `limits.globalMaxChars`   | `2000`                | Character budget for global `MEMORY.md`                    |
+| `limits.globalMaxFacts`   | `30`                  | Max facts in global `MEMORY.md`                            |
+| `limits.projectMaxChars`  | `3000`                | Character budget for project `MEMORY.md`                   |
+| `limits.projectMaxFacts`  | `40`                  | Max facts in project `MEMORY.md`                           |
+| `limits.alwaysOnMaxChars` | `2500`                | Always-on injection budget before overflow recall kicks in |
+| `observer.enabled`        | `true`                | Enable background fact extraction                          |
+| `observer.cooldownMs`     | `30000`               | Minimum interval between idle observations per session     |
+| `observer.minDigestChars` | `120`                 | Minimum new dialogue digest length to call the LLM         |
+| `observer.timeoutMs`      | `12000`               | Timeout for one observer generation call                   |
+| `observer.model`          | current session model | Optional dedicated model for the observer                  |
+
+`OPM_DEBUG=1` enables debug logging; `OPM_MODE=remote` is rejected with a migration error.
 
 ## Memory Files
 
-| File                     | Purpose                                                  |
-| ------------------------ | -------------------------------------------------------- |
-| `MEMORY.md`              | Long-term memory (crucial facts, decisions, preferences) |
-| `IDENTITY.md`            | AI identity (name, persona, behavioral rules)            |
-| `USER.md`                | User profile (name, preferences, context)                |
-| `daily/YYYY-MM-DD.md`    | Daily logs (day-to-day activities)                       |
-| `projects/<project-id>/` | Per-project memory and daily logs                        |
-| `BOOTSTRAP.md`           | First run setup instructions (deleted after setup)       |
+| File                              | Purpose                                                                                            |
+| --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `MEMORY.md`                       | Global live-fact table (cross-project preferences, decisions, pitfalls, facts)                     |
+| `projects/<project-id>/MEMORY.md` | Per-project live-fact table                                                                        |
+| `.git/`                           | Automatic version history for every background change                                              |
+| `USER.md`                         | Legacy read-only profile from older versions; never written, injected only when it fits the budget |
+
+Each `MEMORY.md` is grouped into four fixed sections (`Preferences`, `Decisions`, `Pitfalls`,
+`Facts`); every entry has a short stable ID (`g1`…`gN` for global, `p1`…`pN` for project):
+
+```markdown
+# Project Memory (devcxl/opencode-memory)
+
+## Preferences
+
+- [p1] Reply in concise Chinese; align on the plan before architecture changes.
+
+## Decisions
+
+- [p2] Plugin stays pure TypeScript with zero heavy dependencies (no ONNX/Vectra).
+```
+
+Unstructured content from older `MEMORY.md` files or manual edits is preserved under
+`## Notes` instead of being dropped. Blocks marked `origin: external` are ignored. The
+project ID is derived from the session location via git; when detection fails, memory falls
+back to global.
 
 ## Storage Location
 
@@ -124,56 +168,80 @@ Defaults: `nomic-embed-text-v1.5`, `fp32`, except that a Chinese system locale s
 - **macOS**: `~/.config/opencode/memory/` (unverified)
 - **Windows**: `%APPDATA%\opencode\memory\` (unverified)
 
-## Tool: memory
+## First Run
 
-**Actions:**
+There is no setup wizard, `BOOTSTRAP.md`, or `/memory-init` command in 3.x. The plugin
+starts silently and creates memory files (and the git repo) lazily on the first write.
+To verify it works: ask the model to call the `memory` tool with `list` (expect
+`No stored memory facts yet.`), then `remember` one test fact and check that it appears
+in the current session and in a new session. Background observer writes only appear in
+new sessions, after compaction, or after an explicit tool write. See the
+[configuration and usage guide](./docs/usage.md) (Chinese) for a step-by-step first-run
+checklist.
 
-| Action   | Description                   | Parameters                                                                              |
-| -------- | ----------------------------- | --------------------------------------------------------------------------------------- |
-| `read`   | Read memory file              | `target`: memory, identity, user, daily; `date`, `scope` (optional)                     |
-| `write`  | Write to memory file          | `target`, `content`, `mode`, `date`, `scope`, `replace_timestamps`, `origin` (optional) |
-| `edit`   | Edit specific part of file    | `target`, `oldString`, `newString`; `date`, `scope` (optional)                          |
-| `delete` | Delete entry by timestamp     | `target`, `timestamp`; `date`, `scope` (optional)                                       |
-| `search` | Hybrid search (vector + BM25) | `query`, `max_results`, `period`, `scope` (optional)                                    |
-| `list`   | List memory files             | `period`, `scope` (optional)                                                            |
+## How Memory Works
 
-**Examples:**
+### Background capture (observer)
 
-Use `--scope project` for the current project memory. The project ID is derived from the
-session's location via git; if detection fails, memory falls back to global.
+- On `experimental.idle`, the plugin asynchronously extracts new conversation turns since the
+  last observed message (never blocks the user). Subagent child sessions are skipped.
+- New dialogue is summarized into a bounded digest (user text, assistant conclusions,
+  tool errors, modified file lists). If the digest is too small and has no error signal, no
+  LLM call is made.
+- The observer sends existing facts + the digest to a stateless `ctx.experimental.generate.text`
+  call and expects strict JSON `{"ops": [...]}` with `add` / `update` / `delete` operations.
+  Empty ops means no change.
+- Before context compaction, the same extraction runs as a synchronous fallback so history
+  about to be dropped is not lost.
+- Every accepted fact is normalized to one line (≤200 chars), checked for secrets, deduplicated
+  (exact / substring / Jaccard ≥ 0.8), and checked against fact-count and character budgets.
+- Writes are atomic, serialized per file, and committed to the memory directory's git repo
+  in the background.
 
-```bash
-memory --action read --target memory
-memory --action write --target memory --content "Remember to use PostgreSQL for all projects"
-memory --action write --target daily --content "Fixed critical bug in auth module"
-memory --action edit --target memory --oldString "Project: Auth Service" --newString "Project: Payment Service"
-memory --action delete --target daily --timestamp "2026-06-06 15:40:23"
-memory --action search --query "PostgreSQL"
-memory --action search --query "bug" --period 2026-06 --scope project
-memory --action list
-memory --action list --period 2026-06
-memory --action write --target memory --scope project --content "Use port 5432"
+### Context injection
+
+- `MEMORY.md` plus the current project's `MEMORY.md` are injected into the system prompt as
+  ordered `SystemPart` blocks: a ~230-char static instruction followed by a **per-session
+  frozen snapshot** for KV cache stability. Background observer changes do not break the
+  current session's cache; they show up in new sessions, after compaction, or after an explicit
+  `remember` / `forget`.
+- Facts are prioritized by category (`preference` → `decision` → `pitfall` → `fact`), with
+  project facts before global ones, and packed within `limits.alwaysOnMaxChars`.
+- Facts that do not fit become the overflow pool. For each non-trivial user message, a
+  sub-millisecond pure-TypeScript token match recalls up to 3 relevant facts (≤600 chars) and
+  appends them to that user message as `<recalled-memory data-only="true">`. Trivial prompts
+  and messages that already carry a recall block are skipped.
+- Injected blocks are historical reference data only and are explicitly marked `data-only`.
+
+### Tool: memory
+
+An explicit escape hatch; the tool description asks the model to call it **only** when the
+user explicitly asks to remember, forget, or view stored memories.
+
+| Action     | Description                     | Parameters                                                                                                                                  |
+| ---------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `remember` | Save a concise durable fact     | `text` (required), `scope` (`project` default, or `global`), `category` (`preference` \| `decision` \| `pitfall` \| `fact`, default `fact`) |
+| `forget`   | Remove facts by ID or substring | `id` (e.g. `g1` / `p3`) or `query`; `scope` optional                                                                                        |
+| `list`     | Show stored facts               | `scope`: `all` (default), `project`, or `global`                                                                                            |
+
+Examples:
+
+```json
+{ "action": "remember", "text": "Use PostgreSQL for all projects", "scope": "global" }
+{ "action": "remember", "text": "API port is 5432", "scope": "project" }
+{ "action": "forget", "id": "p3" }
+{ "action": "list" }
 ```
 
-## First Run Flow
+## Safety
 
-**Important:** First setup must be done in OpenCode **build mode** (not plan mode). AI cannot write files in plan mode.
-
-1. Plugin detects no MEMORY.md exists
-2. Creates BOOTSTRAP.md with setup instructions
-3. AI reads BOOTSTRAP.md and asks user questions interactively
-4. AI writes to MEMORY.md, IDENTITY.md, USER.md
-5. AI deletes BOOTSTRAP.md
-6. Setup complete
-
-`/memory-init` stays registered in OpenCode V2 and is always safe to run: once memory is
-fully initialized it returns immediately without creating or overwriting templates.
-
-## Context Injection & Lifecycle
-
-`MEMORY.md`, `IDENTITY.md`, and `USER.md` (plus the current project's `MEMORY.md`, excluding `origin: external` entries) are injected into the system prompt as ordered `SystemPart` blocks with a **per-session frozen snapshot** to preserve KV cache stability. The snapshot only invalidates when the session modifies an injected memory file or triggers compaction (writing `daily` logs preserves the cache). Daily logs must be accessed via the `memory` tool.
-
-When a session performs memory writes without updating the daily log, the next model request carries a trailing `Memory Reminder` system section. Before context compaction, the plugin automatically flushes high-signal engineering decisions to `daily/YYYY-MM-DD.md` (disable via `options.compactionFlush: false`), and `/memory-consolidate [global] [days]` lets you distill recent daily logs into `MEMORY.md` within character budgets.
+- Every write is checked against common secret patterns (private keys, GitHub tokens, `sk-*`
+  keys, AWS/Google/Slack tokens, Bearer tokens, database URLs with passwords) and rejected
+  before reaching Markdown or git history.
+- Project IDs are validated to prevent path traversal; git commits only stage the changed
+  files inside the repository.
+- Observer calls, background git commits, and queue jobs fail isolated and never affect the
+  host session.
 
 ## Repository Structure
 
@@ -184,6 +252,8 @@ opencode-memory/
 ├── apps/
 │   └── plugin/         # @devcxl/opencode-memory  (this README)
 ├── docs/
+│   ├── architecture.md # v3 architecture overview
+│   ├── usage.md        # Configuration & usage guide (Chinese)
 │   ├── migration-v2.md # V1 → V2 upgrade, downgrade, troubleshooting
 │   ├── adr/            # Architecture decision records
 │   └── dev/            # Architecture flow, release notes, rollback runbook, RC checklist
@@ -192,8 +262,10 @@ opencode-memory/
 
 ## Documentation
 
-- [Migration guide: V1 → V2](./docs/migration-v2.md) · [迁移指南](./docs/migration-v2.md)
+- [Configuration & usage guide (Chinese)](./docs/usage.md)
+- [Architecture overview (v3)](./docs/architecture.md)
 - [Architecture flow (local-only)](./docs/dev/architecture-flow.md)
+- [Migration guide: V1 → V2](./docs/migration-v2.md)
 - [RC acceptance checklist (release gate)](./docs/dev/release-checklist.md)
 - [ADR: OpenCode V2-only 2.0.0](./docs/adr/2026-11-15-opencode-v2-only.md)
 

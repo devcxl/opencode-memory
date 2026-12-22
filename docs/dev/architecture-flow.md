@@ -1,10 +1,11 @@
-# opencode-memory 本地插件流程
+# opencode-memory 本地插件流程（v3）
 
-> 版本: v2.0（local-only） | 日期: 2026-11-15
-> 基于 OpenCode V2 插件 API (`@opencode/plugin@2.3.0`)
+> 版本: v3.0（无感观察者记忆，local-only） | 基于 OpenCode V2 插件 API (`@opencode/plugin@^2.3.2`)
+> 架构概览见 [docs/architecture.md](../architecture.md)
 
-本文件只描述 2.0.0 的实际运行路径：**单个本地插件 + 本地文件系统**。远程 Provider、Cloudflare
-Worker、Web 管理台与共享包已在 2.0 中删除，相关流程见 `@devcxl/cabbage-memory`。
+本文件描述当前 v3 实现的实际运行路径：**单个本地插件 + 本地 Markdown 活事实表 + Git**。
+v2.1 的向量索引、`daily/` 流水账、`IDENTITY.md`、`/memory-init`、`/memory-consolidate`
+均已移除；远程相关流程见 `@devcxl/cabbage-memory`。
 
 ---
 
@@ -13,51 +14,53 @@ Worker、Web 管理台与共享包已在 2.0 中删除，相关流程见 `@devcx
 ```mermaid
 flowchart TB
     subgraph OC["OpenCode V2 server"]
-        SERVER[插件加载器]
+        HOOKS["session.hook<br/>context / experimental.idle / compaction"]
+        GEN["ctx.experimental.generate.text"]
+        SESS["ctx.session.get / context"]
+        EVT["ctx.event.subscribe"]
+        TOOLS["tool.transform"]
     end
 
     subgraph Plugin["@devcxl/opencode-memory (apps/plugin)"]
         ENTRY["index.ts<br/>Plugin.define({ id, setup })"]
         CONFIG["loadConfig(ctx.options)<br/>config/runtime.ts"]
-        MM["MemoryManager"]
-        STATE["StateChecker"]
-        SEARCHER["FileSearcher"]
-        BOOT["BootstrapManager"]
-        RESOLVER["SessionProjectResolver"]
-        SESS["SessionStateStore"]
-        EMB["LocalEmbeddingProvider<br/>@huggingface/transformers"]
-        VEC["LocalVectorIndexProvider<br/>vectra"]
-        FS["LocalFileStorageProvider<br/>atomicWrite"]
+        STORE["FactStore<br/>store/FactStore.ts"]
+        OBS["MemoryObserver<br/>observer/MemoryObserver.ts"]
+        INJ["ContextInjector<br/>recall/ContextInjector.ts"]
+        CACHE["SessionContextCache<br/>session/SessionContextCache.ts"]
+        RESOLVER["SessionProjectResolver<br/>session/SessionProjectResolver.ts"]
+        TOOL["registerMemoryTool<br/>tool/registerMemoryTool.ts"]
     end
 
     subgraph Disk["本地磁盘（唯一数据源）"]
-        MEM[("~/.config/opencode/memory/<br/>MEMORY / IDENTITY / USER<br/>daily/ · projects/")]
-        IDX[("root.index + daily.index<br/>vectra 本地索引")]
-        GIT[(".git<br/>每次写入自动 commit")]
+        MEM[("~/.config/opencode/memory/<br/>MEMORY.md · projects/&lt;id&gt;/MEMORY.md")]
+        GIT[(".git<br/>每次写入后台 commit")]
     end
 
-    SERVER -->|setup(ctx)| ENTRY
+    HOOKS --> ENTRY
+    GEN --> OBS
+    SESS --> OBS
+    SESS --> RESOLVER
+    EVT --> RESOLVER
+    TOOLS --> TOOL
     ENTRY --> CONFIG
-    ENTRY --> MM
-    ENTRY --> BOOT
+    ENTRY --> OBS
+    ENTRY --> INJ
+    ENTRY --> CACHE
     ENTRY --> RESOLVER
-    ENTRY --> SESS
-    MM --> STATE
-    MM --> SEARCHER
-    MM --> FS
-    MM --> EMB
-    MM --> VEC
-    FS --> MEM
-    VEC --> IDX
-    VEC --> EMB
-    MM -->|gitCommit| GIT
-    STATE --> MEM
+    ENTRY --> TOOL
+    OBS --> STORE
+    INJ --> STORE
+    TOOL --> STORE
+    STORE --> MEM
+    STORE -->|BackgroundSyncQueue| GIT
 ```
 
 要点：
 
 - 没有网络调用，也没有第二份数据副本；`memoryDir` 是唯一持久化目标。
-- `MemoryManager` 默认自建三个本地 Provider，测试可注入替身（Provider 仅作为测试 seam 保留）。
+- 运行时依赖只有 `@opencode/plugin` 与 `zod`，没有 ONNX / transformers / vectra。
+- 主 AI 不再主动维护记忆文件；观察者在后台完成提取，`memory` 工具只作为用户显式指令的逃生舱。
 
 ---
 
@@ -68,8 +71,9 @@ sequenceDiagram
     participant OC as OpenCode V2 server
     participant P as index.ts setup(ctx)
     participant C as loadConfig
-    participant M as MemoryManager
-    participant B as BootstrapManager
+    participant M as FactStore
+    participant B as MemoryObserver
+    participant I as ContextInjector
     participant R as SessionProjectResolver
 
     OC->>P: 加载插件并执行 setup(ctx)
@@ -77,22 +81,24 @@ sequenceDiagram
     alt 配置含 mode:"remote" / remote 块 / OPM_MODE=remote
         C-->>P: 抛迁移错误 → 插件加载失败可见
     else 本地配置
-        C-->>P: { memoryDir }
+        C-->>P: { memoryDir, limits, observer }
     end
-    P->>M: new MemoryManager(config)
-    P->>B: new BootstrapManager(memoryManager)
+    P->>M: new FactStore(config)
     P->>R: new SessionProjectResolver(ctx)
-    P->>OC: ctx.command.transform → 注册 /memory-init
+    P->>I: new ContextInjector(store, limits)
+    P->>B: new MemoryObserver({ ctx, store, projects, config: observer })
     P->>OC: ctx.tool.transform → 注册 memory 工具
-    P->>OC: ctx.tool.hook("execute.after") → 记录 memory 调用
     P->>OC: ctx.session.hook("context") → 注入记忆上下文
+    P->>OC: ctx.session.hook("experimental.idle") → 后台观察
+    P->>OC: ctx.session.hook("compaction") → 压缩前兜底 + 失效快照
     P->>OC: ctx.event.subscribe(session.created / session.deleted)
-    Note over P,OC: setup 返回 cleanup：abort 订阅、清空会话状态与项目缓存
+    Note over P,OC: setup 返回 cleanup：abort 订阅、store.flush、清空缓存与观察者状态
 ```
 
 - 插件 id 固定为 `devcxl.opencode-memory`。
 - 配置错误在 setup 阶段抛出（包括远程配置），不吞异常，保证"插件没加载"是可观测的。
-- 事件订阅在后台任务中消费；`session.created` 缓存 location，`session.deleted` 清理状态。
+- 事件订阅在后台任务中消费：`session.created` 用事件自带的 location 预登记项目；
+  `session.deleted` 清理项目映射、上下文快照、turnCache 与观察者会话状态。
 
 ---
 
@@ -101,136 +107,208 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     participant OC as OpenCode V2 server
-    participant P as context hook
+    participant H as context hook
     participant R as SessionProjectResolver
-    participant B as BootstrapManager
-    participant M as MemoryManager
-    participant S as SessionStateStore
+    participant C as SessionContextCache
+    participant I as ContextInjector
 
-    OC->>P: session.hook("context", event)
-    P->>R: resolve(event.sessionID)
-    R-->>P: projectId | null（session.location → detectProject）
-    alt getInitState() == bootstrapping / uninitialized
-        P->>M: readFile(BOOTSTRAP.md)
-        P->>P: 指令 = BOOTSTRAP_INSTRUCTIONS
-    else ready
-        P->>M: getContextFiles(projectId)
-        M-->>P: MEMORY.md → IDENTITY.md → USER.md → Project:<id>
-        P->>P: 指令 = memory awareness（静态文本）
+    OC->>H: session.hook("context", event)
+    H->>H: observer.recordModel(sessionID, event.model)
+    H->>R: resolve(sessionID)
+    R-->>H: projectId | null（session.location → detectProject）
+    H->>C: getOrBuild(sessionID, projectId)
+    alt 会话已有同项目快照
+        C-->>H: 复用冻结快照
+    else 首次 / 失效后
+        C->>I: buildFrozenContext(projectId)
+        I->>I: 读 global + project MEMORY.md<br/>按类别优先级装入 alwaysOnMaxChars
+        I-->>C: instructions + memoryContext + overflowFacts
+        C-->>H: 新快照
     end
-    P->>S: needsDailyReminder(sessionID)?
-    S-->>P: true → 追加 "## Memory Reminder" 段落
-    P-->>OC: event.system.push({ type: "text", text })
+    H->>OC: system.push(instructions)
+    H->>OC: system.push(<memory data-only="true">...)
+    opt overflowFacts 非空
+        H->>I: attachOverflowRecall(event, overflowFacts)
+        I->>I: 对最后一条 user 消息做纯 TS 匹配<br/>附 <recalled-memory> 到消息尾部
+    end
 ```
 
-- 每次请求都重新读文件、重新拼装，**没有上下文缓存**（已知限制）。
-- 指令部分是静态文本，不插入日期等动态内容，避免模型侧 KV cache 失效。
-- 项目上下文来自 `projects/<projectId>/MEMORY.md`；项目检测失败时只用全局文件。
-- V1 的 `session.idle` TUI toast 在 V2 没有等价能力，因此改为系统上下文里的 `Memory Reminder`。
+- **静态指令固定**（`STATIC_MEMORY_INSTRUCTIONS`，约 230 字符），不含日期等动态内容，避免系统提示前缀抖动。
+- **会话级冻结快照**：`SessionContextCache` 按 `sessionID + projectId` 缓存。只有以下情况失效：
+  1. 用户通过 `memory` 工具成功写入（`onMutated`）；
+  2. `compaction` 钩子结束；
+  3. 会话删除或插件卸载。
+     后台观察者的自动写入**不**失效当前会话快照（保护 KV Cache），新事实在新会话或压缩后生效。
+- 常驻事实排序：类别 `preference → decision → pitfall → fact`，同类内项目事实优先于全局。
+- 旧版 `USER.md` 与 `legacyNotes` 仅在预算有余量（≥60 字符）时追加，超出截断。
+- 溢出事实不做全量注入：按当前轮 user 文本分词打分（阈值 0.25，Top 3，≤600 字符），跳过寒暄短句
+  和已带召回块的消息；同一 user 消息在 tool-loop 内复用 `turnCache`，保持请求前缀稳定。
 
 ---
 
-## 4. memory 工具调用分发
+## 4. 后台观察者
+
+### 4.1 空闲增量观察（`experimental.idle`）
 
 ```mermaid
 flowchart TD
-    A["memory 工具 execute"] --> B["ensureDirectories()<br/>建 memory/ daily/ 目录<br/>首次调用重建失效索引"]
-    B --> C["参数校验（zod schema + validateAction）"]
-    C --> D{"scope 解析"}
-    D -->|project| E["SessionProjectResolver<br/>session.location → detectProject()<br/>失败降级为全局"]
-    D -->|global / all| F["projectId = null"]
-    E --> G{"action 分发"}
-    F --> G
-    G -->|read| H1[handleRead]
-    G -->|write| H2[handleWrite]
-    G -->|edit| H3[handleEdit]
-    G -->|delete| H4[handleDelete]
-    G -->|search| H5[handleSearch]
-    G -->|list| H6[handleList]
-    H1 --> M[MemoryManager]
-    H2 --> M
-    H3 --> M
-    H4 --> M
-    H5 --> M
-    H6 --> M
-    M --> P["LocalFileStorageProvider / LocalEmbeddingProvider / LocalVectorIndexProvider"]
+    A["experimental.idle → observeOnIdle(sessionID)"] --> B{"observer.enabled? /<br/>idleInFlight? / 冷却 cooldownMs?"}
+    B -->|否| Z[return]
+    B -->|是| C["session.get 检查 parentID"]
+    C -->|subagent 子会话| Z
+    C --> D["session.context() 取消息"]
+    D --> E["extractSessionMessagesDigest<br/>按 lastObservedMessageId 增量"]
+    E --> F{"摘要为空，或<br/>长度 < minDigestChars 且无错误信号?"}
+    F -->|是| G["仅推进游标<br/>0 LLM 成本"]
+    F -->|否| H["buildObserverPrompt<br/>现有 facts + 摘要"]
+    H --> I["ctx.experimental.generate.text<br/>带 timeoutMs 超时"]
+    I --> J["parseObserverOperations<br/>严格 JSON ops"]
+    J --> K["按 scope 分组<br/>store.applyOperations"]
+    K --> L["推进游标 + 更新 lastObservedAt"]
+    G --> Z
+    L --> Z
 ```
 
-执行后由 `tool.execute.after` 记录本次调用（action/target/成功与否），供下一次 context hook
-判断是否需要 `Memory Reminder`。
+摘要提取规则：
+
+- 只取游标之后的消息；游标不回退。
+- 用户消息先剥离 `<recalled-memory>...</recalled-memory>` 注入块。
+- 助手消息保留文本、工具错误（`status === "error"`）、`snapshot.files` 前 8 个文件；跳过 reasoning。
+- 整体从尾部保留到 `MAX_DIGEST_CHARS = 6000`，避免超长历史撑爆 prompt。
+
+### 4.2 压缩前兜底（`compaction`）
+
+```mermaid
+sequenceDiagram
+    participant OC as OpenCode
+    participant P as compaction hook
+    participant O as MemoryObserver
+    participant S as FactStore
+    participant C as SessionContextCache
+
+    OC->>P: session.hook("compaction", event)
+    P->>O: recordModel(sessionID, event.model)
+    P->>O: observeBeforeCompaction(event)
+    O->>O: extractRequestMessagesDigest(event.messages)
+    O->>O: sha256(messages.length + digest) 签名去重
+    O->>S: applyOperations（无视冷却）
+    P->>C: invalidate(sessionID)
+    P->>P: injector.invalidateTurn(sessionID)
+```
+
+- `compaction` 为同步调用，超时由 `observer.timeoutMs`（默认 12 秒）控制，失败只返回 `false` 不抛错。
+- 会话级异步锁：idle 重复触发由 `idleInFlight` 去重；若 idle 观察仍在进行，compaction 会等待其结束后用压缩快照兜底，不再直接跳过。
+- 钩子结束刷新会话快照，让压缩后的新上下文包含最新事实。
+
+### 4.3 观察者提示词与 JSON 协议
+
+- 仅保留高价值、跨会话仍有用的知识：`preference` / `decision` / `pitfall` / `fact`。
+- 明确排除：常规代码编辑、临时进度、寒暄、原始日志、读源码/git 就能看到的事实、任何密钥。
+- 新决策覆盖旧事实时要求 `update` 指定 `id`；明确过时或被撤回时 `delete`。
+- 每条单行 ≤200 字符，语言与用户一致。
+- 输出严格 JSON：`{"ops":[{"op":"add"|"update"|"delete","scope":"project"|"global","id":"p1","category":"...","text":"..."}]}`，
+  无变化返回 `{"ops":[]}`。
+- 解析容错：剥离 Markdown code fence、截取首尾花括号、逐字段校验，丢弃非法 op。
+
+### 4.4 模型选择
+
+`observer.model`（配置）→ 本轮摘要中的最新 assistant 模型 → `session.get()` 返回的模型 →
+`context` 钩子记录的最近模型。ID 非法时由宿主调用失败并被静默吞掉。
 
 ---
 
-## 5. 本地读写路径
+## 5. memory 工具调用分发（逃生舱）
+
+```mermaid
+flowchart TD
+    A["memory 工具 execute"] --> B["参数校验（zod MemoryToolInput）"]
+    B --> C["projects.resolve(sessionID)<br/>失败降级 projectId = null"]
+    C --> D{"action"}
+    D -->|remember| E["assertNoSecrets(text)<br/>scope 默认 project"]
+    E --> F["store.applyOperations([add])"]
+    F --> G{"added?"}
+    G -->|是| H["onMutated → 失效快照 + turnCache<br/>返回 [scope] Remembered [id]"]
+    G -->|否| I["返回 Not added + skipped 原因"]
+    D -->|forget| J{"提供 id 还是 query?"}
+    J -->|id| K["g* 只查 global；p* 只查 project；<br/>其他先 project 后 global"]
+    J -->|query| L["findFactsByQuery 子串匹配<br/>按 scope 逐批 delete"]
+    K --> M["成功后 onMutated"]
+    L --> M
+    D -->|list| N["读取 project / global 文档<br/>格式化列表"]
+```
+
+- 工具描述明确要求只在用户明确要求时调用。
+- `remember` 长度超过 200 字符会被截断；命中密钥直接抛错。
+- `forget` 的 `id` 大小写不敏感；全部作用域都找不到时返回 `No matching memory fact(s) found to forget.`。
+- 工具失败会被捕获并以文本返回，不会让宿主异常。
+
+---
+
+## 6. 本地存储读写路径
 
 ```mermaid
 flowchart LR
-    subgraph Write["写入（append / overwrite）"]
-        W1["handleWrite"] --> W2["getPathForTarget<br/>target + date + projectId"]
-        W2 --> W3["appendFile: 读回旧内容<br/>→ 插入 <!-- 时间戳 --> → 整体重写"]
-        W3 --> W4["atomicWrite<br/>（临时文件 + rename）"]
-        W4 --> W5["chunkMarkdown → embed<br/>→ vectra upsert"]
-        W5 --> W6["gitCommit（仅该文件 + 索引）"]
-    end
-
-    subgraph Read["读取 / 上下文"]
-        R1["readFile / getContextFiles"] --> R2["LocalFileStorageProvider.readFile<br/>（fs）"]
-    end
-
-    subgraph Delete["按时间戳删除"]
-        D1["handleDelete(timestamp)"] --> D2["parseContentByTimestamp<br/>过滤目标条目"]
-        D2 --> D3["整体重写 + 重建该文件索引 + git commit"]
-    end
-
-    subgraph Search["搜索"]
-        S1["semanticSearch"] --> S2["embedText(query)"]
-        S2 --> S3["vectra 查询<br/>root / daily / project namespace"]
-        S3 --> S4["映射为 SearchResult<br/>（含时间戳与摘要）"]
-        S5["searchFiles（关键词）"] --> S6["目录内逐行扫描<br/>不依赖索引"]
+    subgraph Write["FactStore.applyOperations（文件互斥锁内）"]
+        W1["解析目标 MEMORY.md<br/>parseFactDocument"] --> W2["delete"]
+        W2 --> W3["update"]
+        W3 --> W4["add"]
+        W4 --> W5["规范化 + 密钥检测 + 去重<br/>+ 条数/字符预算"]
+        W5 --> W6["renderFactDocument"]
+        W6 --> W7["atomicWrite<br/>临时文件 + rename"]
+        W7 --> W8["BackgroundSyncQueue<br/>同文件合并"]
+        W8 --> W9["后台 gitCommit<br/>只 add 该文件"]
     end
 ```
 
-索引与数据的关系：
+| 阶段   | 规则                                                                                        |
+| ------ | ------------------------------------------------------------------------------------------- |
+| 解析   | 提取 `- [gN] ...` / `- [pN] ...`；跳过 `origin: external` 块；手写/旧版内容进 `legacyNotes` |
+| delete | 先执行，为后续 update / add 腾预算；找不到记 `not_found`                                    |
+| update | 就地对原 ID 改写；文本和类别都没变记 `unchanged`；超出字符预算则回滚                        |
+| add    | 同批不复用刚删的 ID（先记录最大编号）；校验密钥、去重、条数与字符预算                       |
+| 预算   | 全局 30 条 / 2000 字符；项目 40 条 / 3000 字符（可在 `options.limits` 覆盖）                |
+| 去重   | 完全相同、长度 ≥16 的包含关系、token Jaccard ≥ 0.8                                          |
+| 提交   | 无变更不 commit；被 `.gitignore` 忽略的路径跳过；失败只打日志                               |
+| 卸载   | `store.flush()` 等待后台队列收敛                                                            |
 
-| 索引文件                  | 覆盖范围                                     |
-| ------------------------- | -------------------------------------------- |
-| `root.index`              | 全局 `MEMORY.md` / `IDENTITY.md` / `USER.md` |
-| `daily.index`             | 全局 `daily/*.md`                            |
-| `projects/<id>/` 下的索引 | 项目级 MEMORY 与 daily                       |
-
-- 索引是可重建的派生数据；删除 `*.index` 不会丢记忆。
-- 嵌入模型变化（`embeddingModel` / `dtype` 改变）后，首次工具调用会重建失效索引。
-- 嵌入失败只影响 `search` 命中率，不阻塞写入持久化。
-
----
-
-## 6. 目录结构与职责
-
-| 路径                                         | 职责                                                |
-| -------------------------------------------- | --------------------------------------------------- |
-| `apps/plugin/src/index.ts`                   | 插件入口：setup、命令/工具注册、hooks、事件订阅     |
-| `apps/plugin/src/config/runtime.ts`          | 配置解析、memory 目录、远程配置迁移守卫             |
-| `apps/plugin/src/config/embedding.ts`        | 嵌入模型与 dtype 解析（配置 / locale / 环境变量）   |
-| `apps/plugin/src/memory/MemoryManager.ts`    | 核心读写、追加/编辑/删除、路径解析、索引与 git 提交 |
-| `apps/plugin/src/memory/StateChecker.ts`     | 初始化状态：uninitialized / bootstrapping / ready   |
-| `apps/plugin/src/memory/BootstrapManager.ts` | 首次引导模板创建                                    |
-| `apps/plugin/src/memory/FileSearcher.ts`     | 关键词搜索、语义搜索、文件列举                      |
-| `apps/plugin/src/handlers/`                  | 6 个 action 的入参处理与结果格式化                  |
-| `apps/plugin/src/providers/local/`           | 本地文件 / 嵌入 / 向量索引实现                      |
-| `apps/plugin/src/search/`                    | chunker、embedding pipeline、vectra 存储            |
-| `apps/plugin/src/session/`                   | session → project 解析与缓存、操作状态记录          |
-| `apps/plugin/src/tool/`                      | `memory` 工具注册与 schema                          |
-| `apps/plugin/src/commands/`                  | `/memory-init` 注册                                 |
-| `apps/plugin/src/release/`                   | dist-tag 推导（发布流程唯一实现）                   |
+索引与回收：没有索引文件，也没有 daily 流水账；Markdown 本身就是全部数据，删除/改写会直接反映到下一份文档。
 
 ---
 
-## 7. 关键路径速查
+## 7. 目录结构与职责
 
-- 插件加载：`OpenCode server → index.ts setup(ctx) → loadConfig → 注册 command/tool/hooks`
-- 上下文注入：`session.hook("context") → projectId → BOOTSTRAP.md 或 MEMORY/IDENTITY/USER/PROJECT → event.system.push`
-- 工具调用：`memory execute → ensureDirectories → 校验 → action 分发 → MemoryManager → 本地 Provider`
-- 写入落地：`appendFile → atomicWrite → embed → vectra upsert → git commit`
-- 语义搜索：`embedText → vectra query（root / daily / project） → SearchResult`
-- 初始化：`/memory-init → createInitTemplates → ctx.session.prompt`；已 ready 时直接返回
-- 远程配置：`mode: "remote"` / `remote` / `OPM_MODE=remote` → setup 抛迁移错误 → 指向 `@devcxl/cabbage-memory`
+| 路径                                                | 职责                                                   |
+| --------------------------------------------------- | ------------------------------------------------------ |
+| `apps/plugin/src/index.ts`                          | 插件入口：setup、工具/钩子注册、事件订阅与清理         |
+| `apps/plugin/src/config/runtime.ts`                 | JSONC 配置解析、limits/observer 解析、远程配置迁移守卫 |
+| `apps/plugin/src/store/FactStore.ts`                | 活事实表解析/渲染、原子批量操作、去重、预算、后台 Git  |
+| `apps/plugin/src/observer/MemoryObserver.ts`        | 无感后台观察者：节流、会话锁、LLM 调用与压缩兜底       |
+| `apps/plugin/src/observer/digest.ts`                | 增量会话消息摘要与压缩前请求消息摘要提取               |
+| `apps/plugin/src/observer/operations.ts`            | 观察者提示词与严格 JSON 操作解析                       |
+| `apps/plugin/src/recall/ContextInjector.ts`         | 常驻注入、预算分层、溢出微召回与召回块构造             |
+| `apps/plugin/src/session/SessionContextCache.ts`    | 会话级冻结注入快照                                     |
+| `apps/plugin/src/session/SessionProjectResolver.ts` | session → project 解析与缓存                           |
+| `apps/plugin/src/tool/registerMemoryTool.ts`        | `memory` 逃生舱工具（remember / forget / list）        |
+| `apps/plugin/src/utils/projectDetector.ts`          | git remote → repo 根 → 目录名+哈希 三级项目识别        |
+| `apps/plugin/src/utils/projectId.ts`                | projectId 路径安全校验                                 |
+| `apps/plugin/src/utils/secretGuard.ts`              | 密钥模式检测与写入拦截                                 |
+| `apps/plugin/src/utils/textMatch.ts`                | 中英文分词、Jaccard 去重、相关性打分                   |
+| `apps/plugin/src/utils/debugLog.ts`                 | `OPM_DEBUG=1` 门控调试日志（不输出对话/事实内容）      |
+| `apps/plugin/src/utils/asyncMutex.ts`               | keyed 异步互斥锁                                       |
+| `apps/plugin/src/utils/backgroundQueue.ts`          | 带 flush 栅栏、同文件合并的后台同步队列                |
+| `apps/plugin/src/utils/atomicWrite.ts`              | 临时文件 + rename 原子写入                             |
+| `apps/plugin/src/utils/git.ts`                      | 确保 git 仓库、单文件提交、路径穿越校验                |
+| `apps/plugin/src/release/`                          | dist-tag 推导与校验（发布流程）                        |
+
+---
+
+## 8. 关键路径速查
+
+- 插件加载：`index.ts setup(ctx) → loadConfig → 注册 tool / context / experimental.idle / compaction hooks / 事件订阅`
+- 上下文注入：`context hook → recordModel → resolve projectId → SessionContextCache.getOrBuild → system.push(instructions, memoryContext)`
+- 溢出召回：`overflowFacts → 最后一条 user 消息 → tokenize + scoreFactRelevance → attach <recalled-memory>`（写回 event.messages）
+- 空闲观察：`experimental.idle → observeOnIdle → 门禁/冷却 → session.context → digest → generate.text → parse ops → FactStore.applyOperations`
+- 压缩兜底：`compaction → observeBeforeCompaction → digest 签名去重 → applyOperations → 失效会话快照与 turnCache`
+- 写入落地：`applyOperations（文件锁）→ delete / update / add 校验 → renderFactDocument → atomicWrite → BackgroundSyncQueue → gitCommit`
+- 工具调用：`memory execute → 校验 → scope 解析 → remember / forget / list → 成功写入触发 onMutated`
+- 配置守卫：`mode:"remote"` / `remote` / `OPM_MODE=remote` → setup 抛迁移错误 → 指向 `@devcxl/cabbage-memory`
