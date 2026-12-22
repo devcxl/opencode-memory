@@ -1,8 +1,167 @@
-# 回滚 Runbook（2.0.x）
+# 回滚 Runbook（3.x / 2.0.x）
 
-> ⚠️ **历史存档**：本 Runbook 针对 2.0.x；3.x 已新增 `v3` dist-tag（3.x 稳定版），`latest` 仍固定 V1，`rc` 承接当前预发布线。
+> **当前版本线：3.x** | 更新日期: 2026-12-22
+> 2.0.x 条目保留在本文档后半部分作为历史存档；2.0.0 稳定版未发布，npm 上没有 `v2` dist-tag。
 
-> 适用: `@devcxl/opencode-memory` V2 线 | 更新日期: 2026-11-15
+---
+
+# 3.x 线（3.0.0-rc.1 / 3.0.x）
+
+**适用**：`@devcxl/opencode-memory` 3.x 静默观察者架构（local-only，零重依赖）。
+配套文档：[3.x RC 验收清单](./release-checklist.md) · [使用指南](../usage.md) · [架构全景](../architecture.md) · [发布说明模板](./release-notes-templates.md)
+
+**dist-tag 规则**（唯一实现 `apps/plugin/src/release/distTag.ts`）：
+
+| 版本形态            | dist-tag | 说明                                                               |
+| ------------------- | -------- | ------------------------------------------------------------------ |
+| `1.x`               | `latest` | 永久固定 V1（当前 `1.2.1`），回滚绝不触碰                          |
+| `2.x` 预发布/稳定   | `rc` / `v2` | 历史线：仅 `2.0.0-rc.1` 存在过；稳定版未发布，`v2` 不存在       |
+| `3.x` 预发布        | `rc`     | 当前预发布线，同一时间只承接一个预发布版本                          |
+| `3.x` 稳定版        | `v3`     | 当前稳定线                                                        |
+
+**当前 npm 状态（2026-12-22）**：`latest=1.2.1`、`rc=2.0.0-rc.1`，无 `v2`、`v3`。
+发布 `3.0.0-rc.1` 后：`latest=1.2.1`、`rc=3.0.0-rc.1`（`rc` 从 `2.0.0-rc.1` 移走属预期）。
+发布 `3.0.0` 后：`latest=1.2.1`、`v3=3.0.0`、`rc` 仍指向当前 3.x 预发布（若无则缺失或保留）。
+
+**核心不变式**：`latest` 永远是 V1（`1.2.1`）；回滚只动 `v3` / `rc`；坏版本只 deprecate，
+**绝不 unpublish**；修复用新 patch 版本（`3.0.1` 或新 RC），**绝不复用已发布版本号**；
+**不动用户本地记忆数据**。
+
+## 3.x-1. 严重级别与触发
+
+| 级别 | 触发条件                                                                                                   | 响应                                                                                         | 时限                         |
+| ---- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------- |
+| S1   | 数据丢失/损坏（含旧 `MEMORY.md` 内容被静默丢弃、记忆文件被覆盖）；插件完全无法加载；核心 `memory` 动作不可用且无 workaround；安全或隐私漏洞（如 `observer:false` 仍发送对话、密钥落盘、意外泄露对话摘要） | 立即回退 `v3`（或移除 `v3`/回退 `rc`）+ `npm deprecate` 坏版本 + 置顶 incident issue          | 24h 内 workaround 或 3.0.1   |
+| S2   | 某个核心动作在部分环境失效，但存在 workaround（例如观察者超时/不触发但显式工具可用）                         | 不动 tag；7 天内发 3.0.1；扩散或 7 天未修则升级为 S1                                          | 7 天                         |
+| S3   | 文档、提示、非核心日志/UI 问题                                                                              | 不回滚；随下一次 patch 修                                                                    | 下次发布                     |
+
+- **单一可复现的 S1 报告即可触发**，不需要等到"大量用户"。
+- 观察者相关问题先区分：显式工具仍可用且数据未丢，可先定 S2；涉及隐私外发/密钥落盘/数据丢失定 S1。
+- 所有动作写入 incident issue，不依赖私聊。
+
+## 3.x-2. 触发 → 动作 → 负责人 → 验证
+
+| 步骤 | 动作                                                         | 负责人 | 验证                                                |
+| ---- | ------------------------------------------------------------ | ------ | --------------------------------------------------- |
+| 1    | 复现并定级（S1/S2/S3）                                       | 维护者 | incident issue 记录复现命令与输出                   |
+| 2    | 冻结新发布（暂停 Release / tag）                             | 维护者 | 无进行中的 draft release                            |
+| 3    | 开并置顶 incident issue                                      | 维护者 | issue 含影响范围、workaround、目标修复版本          |
+| 4    | 回退 `v3`（或移除 `v3`／回退 `rc`）                          | 维护者 | `npm view ... dist-tags` 指向预期版本                |
+| 5    | `npm deprecate` 坏版本                                       | 维护者 | `npm view @devcxl/opencode-memory@<bad> deprecated` |
+| 6    | 更新 GitHub Release 说明（顶部加 Do not use）                | 维护者 | Release 页面出现警告与 workaround                   |
+| 7    | 更新 README / usage / runbook 中的已知问题                   | 维护者 | 文档与 issue 描述一致                               |
+| 8    | 发布修复 patch（3.0.1 到 `v3`，或 `3.x-rc.N` 到 `rc`），回指目标 tag | 维护者 | 新版本可安装、`dist-tags` 正确                      |
+| 9    | 关闭 incident，记录根因与防再发措施                           | 维护者 | issue 有"根因 / 检测 / 防再发"三段                  |
+
+## 3.x-3. npm 侧动作（按顺序执行）
+
+### 3.x-3.1 稳定版 `v3` 有上一个可用版本（3.0.1 之后最常见）
+
+```bash
+npm dist-tag add @devcxl/opencode-memory@<last-good-v3> v3
+npm deprecate "@devcxl/opencode-memory@<bad-version>" \
+  "Do not use; see <incident issue URL>. Pin <last-good-v3> or wait for <next-version>."
+npm view @devcxl/opencode-memory dist-tags --json
+npm view "@devcxl/opencode-memory@<bad-version>" deprecated
+```
+
+### 3.x-3.2 没有上一个可用稳定版（`3.0.0` 是首个 3.x 稳定版）
+
+```bash
+npm dist-tag rm @devcxl/opencode-memory v3
+npm deprecate "@devcxl/opencode-memory@3.0.0" \
+  "Do not use; see <incident issue URL>. Use a fixed 3.0.1 or a pinned 3.x RC."
+npm view @devcxl/opencode-memory dist-tags --json
+```
+
+### 3.x-3.3 3.x RC 出问题
+
+```bash
+# 有更早可用 3.x RC 时指回；首个 3.x RC 出问题则移除 rc
+npm dist-tag add @devcxl/opencode-memory@<last-good-3x-rc> rc
+# 或
+npm dist-tag rm @devcxl/opencode-memory rc
+npm deprecate "@devcxl/opencode-memory@<bad-rc>" "Pre-release withdrawn; see <issue URL>."
+```
+
+RC 修复后发 `rc.2`，7 天观察窗口从 `rc.2` 重新计时。`2.0.0-rc.1` 是历史 2.x 架构，不要为了
+"回滚 rc" 把 `rc` 自动指回 2.x（除非明确决策整体退回 2.x 并同步更新 README 与发布说明）。
+
+### 3.x-3.4 记忆数据出问题（本地）
+
+3.x 每次写入后自动在 memory 目录 git 提交（只提交插件管理的记忆文件）。回滚数据：
+
+```bash
+git -C ~/.config/opencode/memory log --oneline -10
+git -C ~/.config/opencode/memory show <commit>
+git -C ~/.config/opencode/memory revert <bad-commit>
+```
+
+若 memory 目录位于另一个 git 仓库内，插件只 add 记忆文件，按该仓库的 revert 流程处理。
+用户 workaround 期间**不要删除** `~/.config/opencode/memory/`。
+
+### 3.x-3.5 绝对不做的事
+
+- **不 `npm unpublish`**（恶意代码/安全事件按 npm 安全流程单独评估并记录）。
+- **不动 `latest`**：必须始终等于 `1.2.1`；被切到 2.x/3.x 属 S1，立即恢复。
+- **不重发同版本号**：修复一律新版本。
+- **不发布/移动 `v2`**：2.x 稳定版已由 3.x 线取代，`v2` 保持不存在。
+
+### 3.x-3.6 发布后校验
+
+```bash
+npm view @devcxl/opencode-memory dist-tags --json
+# 3.0.0-rc.1 后：latest=1.2.1；rc=3.0.0-rc.1；无 v3、无 v2
+# 3.0.0 后：    latest=1.2.1；v3=3.0.0；rc=当前 3.x 预发布或无
+bun apps/plugin/src/release/verifyDistTagsCli.ts <version> <dist-tag> <dist-tags.json>
+```
+
+`latest` 若不再是 `1.2.x`，立即按 S1 处理并恢复。
+
+## 3.x-4. 用户侧 workaround
+
+3.x 用户（OpenCode 2.3.x）：
+
+1. 固定上一个可用 3.x 版本：`plugins: ["@devcxl/opencode-memory@<last-good-3x>"]`（RC 阶段可固定
+   `@3.0.0-rc.1`）。
+2. 若问题来自后台观察者（成本/隐私/异常写入）：保留 3.x 版本，临时配置 `options.observer: false`
+   关闭自动提取（显式 `memory` 工具仍可用）；或设 `observer.model` 换模型。
+3. 若问题来自写入数据：用 memory 目录的 git 历史 revert；必要时移除插件条目并重启，**保留**
+   `~/.config/opencode/memory/`。
+4. 不推荐把 2.x 当作回退目标；如确需退回上一代架构，唯一可用精确版本是
+   `@devcxl/opencode-memory@2.0.0-rc.1`（无 `v2` tag），且旧 memory 数据需先备份。
+5. V1 用户不受影响（继续 `latest` / `1.2.1`）；1.2.x 在 OpenCode V2 中不会加载，不能作为 workaround。
+
+## 3.x-5. 恢复路径（3.0.1 / 3.x-rc.N）
+
+1. 在 `main` 修复并补回归测试（覆盖触发事故的 seam，例如 observer 开关/隐私边界、FactStore 原子写入）。
+2. 同步 bump 根 `package.json` 与 `apps/plugin/package.json`：稳定修复用 `3.0.1`，RC 修复用下一个
+   `3.x-rc.N`。
+3. 走正常 Release 流程创建 tag（`v3.0.1` → `v3`，`v3.x-rc.N` → `rc`）；dist-tag 由 `distTag.ts` 推导。
+4. 发布后按 3.x-3.6 校验。
+5. 解除旧版本 deprecate（如适用）：`npm deprecate "@devcxl/opencode-memory@<bad>" ""`。
+6. 更新 Release 说明、README/usage 中的已知问题，在 incident issue 记录根因/检测/防再发并关闭。
+
+## 3.x-6. 快速决策表
+
+| 现象                                                   | 级别 | 首动作                                            |
+| ------------------------------------------------------ | ---- | ------------------------------------------------- |
+| 记忆文件被覆盖/丢失，或旧 `MEMORY.md` 内容被静默丢弃   | S1   | 回退 `v3`/`rc`、deprecate、冻结发布；指导 git revert |
+| 插件在 Linux + OpenCode 2.3.x 无法加载                  | S1   | 回退 `v3`（无旧版则移除 `v3`）、deprecate         |
+| `remember` / `forget` / `list` 全部不可用               | S1   | 同上                                              |
+| `observer:false` 仍发送对话，或密钥/对话摘要泄露        | S1   | 回退 + deprecate + incident + 评估是否必须下线    |
+| 观察者超时/不触发，但显式工具可用                       | S2   | 记录 issue，7 天内发 3.0.1；指导 `observer:false` |
+| 某条旧 `daily/` 未迁移                                  | S3   | 文档说明，下次 patch 修                           |
+| 文档/示例错误                                           | S3   | 下次 patch 修                                     |
+
+---
+
+# 以下为 2.0.x 历史存档
+
+> ⚠️ **历史存档**：以下 Runbook 针对 2.0.x（向量检索/daily 架构）；2.0.0 稳定版未发布，npm 不存在 `v2` tag。
+> 3.x 请使用上方条目；文中的 `v2` 动作仅在历史语境下阅读。
+
+> 适用: `@devcxl/opencode-memory` V2 线（历史） | 更新日期: 2026-11-15
 > 前置决策: #12（回滚与事故响应）、#13（迁移与发布说明）
 
 **核心不变式**：`latest` 永远指 V1 线（`1.2.1`），回滚只动 `v2` / `rc`；坏版本只 deprecate，

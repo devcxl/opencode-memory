@@ -15,20 +15,26 @@ Local-only, Markdown-based memory plugin for OpenCode. Silent background observe
 
 ## Which version do I need?
 
-This package ships two incompatible plugin lines. Pick by **OpenCode** version, not by
-"newest is best":
+Three lines are involved: the V1 maintenance line, the historical 2.x line and the current 3.x
+target line. Pick by **OpenCode** version and by what is actually published on npm:
 
-| Your OpenCode                       | Install                                                   | Config key | Package version                               |
-| ----------------------------------- | --------------------------------------------------------- | ---------- | --------------------------------------------- |
-| V1                                  | `plugin: ["@devcxl/opencode-memory"]` or pin `@1.2.1`     | `plugin`   | `latest` → `1.2.1` (V1 maintenance line)      |
-| V2 (≥ 2.3.x)                        | `plugins: ["@devcxl/opencode-memory@v3"]` or pin `@3.0.0` | `plugins`  | `v3` → `3.0.x`, `rc` → current 3.x prerelease |
-| V2 (≥ 2.3.x), previous architecture | `plugins: ["@devcxl/opencode-memory@v2"]` or pin `@2.0.0` | `plugins`  | `v2` → `2.0.x` (v2.1 vector/daily line)       |
+| Your OpenCode                       | Install                                                          | Config key | npm status / line                                                     |
+| ----------------------------------- | ---------------------------------------------------------------- | ---------- | --------------------------------------------------------------------- |
+| V1                                  | `plugin: ["@devcxl/opencode-memory"]` or pin `@1.2.1`            | `plugin`   | `latest` → `1.2.1` (V1 maintenance line)                              |
+| V2 (≥ 2.3.x)                        | `plugins: ["@devcxl/opencode-memory@v3"]` or pin `@3.0.0`        | `plugins`  | `v3` → 3.0.x (target line; not published yet, no `v3` tag today)      |
+| V2 (≥ 2.3.x), old 2.x architecture  | `plugins: ["@devcxl/opencode-memory@2.0.0-rc.1"]` (exact only)   | `plugins`  | historical: only `2.0.0-rc.1` shipped; no `2.0.0` stable, **no `v2` tag** |
 
-`latest` stays on the V1 line on purpose: V1 users are auto-updated from `latest`, and a
-V2-only package would not load in V1. OpenCode V2 users should use `@v3` (or an exact `3.x`
-version); `@v2` remains available only for the previous 2.0.x architecture.
-Before the first stable 3.0.0 release, install the prerelease with `@rc` or pin the exact
-`3.0.0-rc.1` version.
+Current npm dist-tags (2026-12-22): `latest=1.2.1`, `rc=2.0.0-rc.1`; there is no `v2` and no `v3`.
+
+- `latest` stays on the V1 line on purpose: V1 users are auto-updated from `latest`, and a
+  V2-only package would not load in V1.
+- **2.x is historical**: the previous vector/daily architecture only shipped the prerelease
+  `2.0.0-rc.1` (currently the `rc` pointer). Its stable release never shipped and was superseded
+  by 3.x; do not install `@v2`, that dist-tag does not exist.
+- **3.x is the current target line**: `3.0.0-rc.1` is on `main` but not yet published to npm.
+  Once published, 3.x prereleases go to `rc` (moving the `rc` pointer away from `2.0.0-rc.1`)
+  and stable releases go to `v3`. Until then `@v3` cannot be resolved and `@rc` still installs
+  `2.0.0-rc.1`; try unreleased 3.x only from a local build/tarball.
 
 - Requires **OpenCode 2.3.x** (runtime dependency `@opencode/plugin@^2.3.2`).
 - Runtime dependencies are only `@opencode/plugin` and `zod` — no ONNX, no vector database.
@@ -55,7 +61,9 @@ Add to your OpenCode V2 configuration at `~/.config/opencode/opencode.json`:
 }
 ```
 
-Before the first stable 3.0.0 release, use `@rc` or pin `@3.0.0-rc.1`.
+> Note: `3.0.0-rc.1` is not published to npm yet. Once it is, install with `@rc` (which then
+> points at `3.0.0-rc.1`) or pin `@3.0.0-rc.1`; `@v3` becomes available after the stable
+> `3.0.0` release. Until then `@rc` still points at the historical `2.0.0-rc.1`.
 
 Pin an exact version when you want reproducible installs:
 

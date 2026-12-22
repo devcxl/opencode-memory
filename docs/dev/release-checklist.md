@@ -1,9 +1,232 @@
-# RC 验收清单与安装 Smoke 指南（2.0.0-rc.1）
+# RC 验收清单与安装 Smoke 指南（3.0.0-rc.1）
 
-> ⚠️ **历史存档**：本清单针对 2.0.0-rc.1 / v2.1 实现，尚未按当前 3.x silent observer 架构重写。
-> 当前架构与运行路径见 [architecture.md](../architecture.md) 与 [architecture-flow.md](./architecture-flow.md)。
+> 适用: `@devcxl/opencode-memory` **3.x 线**（静默观察者架构）RC 验收 | 更新日期: 2026-12-22
+> 配套文档: [回滚 Runbook](./rollback-runbook.md) · [使用指南](../usage.md) · [发布说明模板](./release-notes-templates.md) · [架构流程](./architecture-flow.md)
+> 2.0.0-rc.1 / 2.x 验收清单保留在本文档后半部分，**仅作历史存档**（2.x 稳定版未发布、npm 无 `v2` tag）。
 
-> 适用: `@devcxl/opencode-memory` V2 线 RC 验收 | 更新日期: 2026-11-15
+---
+
+# 3.x（3.0.0-rc.1）RC 验收清单
+
+**范围**：OpenCode **2.3.x** + **Linux x64** + local-only。macOS / Windows 未验证，不阻塞，但必须写进
+RC 发布说明。3.x 是静默观察者架构：**后台观察者会把对话摘要与现有事实发给模型 provider**，这是本清单
+独有的阻塞验收项（见 §3.x D6 与 §3.x 阻塞判定）。
+
+**当前 npm 状态（2026-12-22）**：`latest=1.2.1`、`rc=2.0.0-rc.1`，无 `v2`、无 `v3`。发布 `3.0.0-rc.1`
+按 `distTag.ts` 推到 `rc`（`rc` 只承接当前预发布线），因此发布后 `rc` 从 `2.0.0-rc.1` 变为
+`3.0.0-rc.1` 是预期行为；`latest` 必须保持 `1.2.1`。
+
+## 3.x-0. 怎么用这份清单
+
+- **一轮 RC 一份记录**：把判定表放进 3.x RC issue，不要复制全文，也不要另写平行清单。
+- **二元判定**：只有 `PASS` / `FAIL`；证据缺失的 `PASS` 按 `FAIL` 处理。
+- **执行顺序**：§3.x-1 自动化门禁 → §3.x-2 安装 smoke → §3.x-3 场景清单 → §3.x-4 阻塞判定。
+- **两类条目**：`阻塞` 项 FAIL 直接卡 RC；`记录` 项 FAIL 允许带病发布，但必须开 issue 并写进 RC
+  发布说明的 Known limitations。
+- **耗时基线**：自动化约 10 分钟；手工首次约 1.5–2 小时（无需下载 embedding 模型；观察者用例需两轮会话）。
+
+## 3.x-1. 自动化门禁（每次 RC 必跑）
+
+全部在仓库根执行；任何一项 `FAIL` 都停止手工验收。
+
+| ID  | 步骤 / 命令                                                                                     | 预期结果                                                        | PASS 判定                                     |
+| --- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------- |
+| R1  | `pnpm install --frozen-lockfile`                                                                | 锁文件一致，无变更                                              | 退出码 0，`git status` 无 lockfile 变化       |
+| R2  | `pnpm typecheck`                                                                                 | 无 TS 错误                                                      | 退出码 0                                      |
+| R3  | `pnpm test`                                                                                      | `bun test` 全部通过（当前基线 `54 pass / 0 fail`）              | `0 fail`，无 skip 掩盖阻塞用例                |
+| R4  | `pnpm format:check`                                                                              | 无待格式化文件                                                  | 退出码 0                                      |
+| R5  | `pnpm build`                                                                                     | 生成 `apps/plugin/dist/index.js` 与 `dist/**`                   | 无 TS 错误；不再有 `dist/instructions/*.md`   |
+| R6  | `cd apps/plugin && npm pack --dry-run --ignore-scripts`                                          | 只含 `dist/**` 与 `package.json`，版本为 `3.0.0-rc.1`           | 无 `src/`、`tests/`、`docs/`、`apps/`         |
+| R7  | `node -p "require('./package.json').version"` 与 `require('./apps/plugin/package.json').version` | 两者相同且等于 `3.0.0-rc.1`                                     | 相等且等于发布版本                            |
+| R8  | `node -e "const p=require('./apps/plugin/package.json'); console.log(p.dependencies, p.optionalDependencies, p.overrides)"` | 运行时依赖只有 `@opencode/plugin` 与 `zod`；无 `optionalDependencies` / `overrides` | 无 `@huggingface/transformers`、`vectra`、`onnxruntime-node` |
+| R9  | `rg -n "vectra\|@huggingface/transformers\|onnxruntime" pnpm-lock.yaml apps/plugin/package.json` | 无匹配                                                          | 0 匹配                                        |
+| R10 | `bun apps/plugin/src/release/distTagCli.ts 3.0.0-rc.1` / `3.0.0` / `2.0.0-rc.1` / `1.2.1`        | 依次输出 `rc` / `v3` / `rc` / `latest`                          | 四个都完全正确                                |
+| R11 | `rg -n "providers/remote\|apps/api\|apps/web\|packages/shared" apps README.md README.zh.md`      | 无匹配（历史文档引用除外并记录）                                | `apps/` 与 `dist` 中 0 匹配                   |
+
+## 3.x-2. 安装 Smoke
+
+环境隔离同下文 §2：换 `HOME` 到临时目录（不要用 `XDG_CONFIG_HOME`），在临时 HOME 里登录 OpenCode；
+临时项目 `git init` + 加一个假 remote，使 projectId 为 `owner/repo`。**不要复制真实
+`~/.config/opencode/memory`**。收尾时检查真实 memory 目录没有新文件。
+
+打包并本地安装：
+
+```bash
+export RC_ROOT=/tmp/opm-rc-v3/E1
+export HOME="$RC_ROOT/home"
+mkdir -p "$HOME/.config/opencode" "$RC_ROOT/evidence" "$RC_ROOT/plugin"
+cd /path/to/opencode-memory/apps/plugin
+npm pack --pack-destination "$RC_ROOT"
+TGZ="$RC_ROOT/devcxl-opencode-memory-3.0.0-rc.1.tgz"
+cd "$RC_ROOT/plugin" && npm init -y >/dev/null
+npm install "$TGZ"
+export PLUGIN_DIR="$RC_ROOT/plugin/node_modules/@devcxl/opencode-memory"
+mkdir -p "$RC_ROOT/proj-a" && git -C "$RC_ROOT/proj-a" init -q
+git -C "$RC_ROOT/proj-a" remote add origin https://github.com/rc-check/proj-a.git
+cat > "$HOME/.config/opencode/opencode.json" <<EOF
+{ "\$schema": "https://opencode.ai/config.json", "plugins": ["$PLUGIN_DIR"] }
+EOF
+```
+
+| ID  | 步骤 / 命令                                                                          | 预期结果                                                                                     | PASS 判定                                       |
+| --- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| T1  | `node -p "require('$PLUGIN_DIR/package.json').version"`                              | `3.0.0-rc.1`                                                                                 | 与发布版本一致                                  |
+| T2  | `opencode plugin list`                                                               | 出现 `@devcxl/opencode-memory` 与 `3.0.0-rc.1`                                              | 出现且版本一致                                  |
+| T3  | `ls "$PLUGIN_DIR/node_modules/vectra" "$PLUGIN_DIR/node_modules/@huggingface/transformers"` | 均不存在（v3 无重依赖）                                                                      | 无这两个目录，且插件正常加载                    |
+| T4  | 在 proj-a 启动 OpenCode，调用 `tools.memory({ action: "list" })`                      | 返回 `No stored memory facts yet.` 或已有旧事实，无异常                                      | 有结构化 content 且无 `Error:`                  |
+| T5  | 启动日志（`OPM_DEBUG=1`）                                                            | 无 `Cannot find module`、无 `Missing required optional dependencies`、无远程回退             | 三条都不出现                                    |
+| T6  | 发布后 `npm view @devcxl/opencode-memory@3.0.0-rc.1 dist.tarball` 与 `opencode plugin list`（全新 HOME，精确版本安装） | tarball URL 存在；`plugin list` 显示 `3.0.0-rc.1`                                            | 两者都满足                                      |
+| T7  | `tar -tzf "$TGZ" \| sort` 对比 registry tarball 清单                                 | 文件清单一致                                                                                 | 清单一致（字节级 sha1 差异只记录）              |
+
+发布后 registry 校验：
+
+```bash
+npm view @devcxl/opencode-memory dist-tags --json | tee "$RC_ROOT/evidence/dist-tags.json"
+bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0-rc.1 rc "$RC_ROOT/evidence/dist-tags.json"
+```
+
+| ID  | 检查点              | 预期                                                                 | PASS 判定                                                              |
+| --- | ------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| T8  | `latest`            | `1.2.1`                                                              | 严格等于 `1.2.1`；出现 2.x/3.x 即 S1，按回滚 runbook 处理              |
+| T9  | `rc`                | `3.0.0-rc.1`（从 `2.0.0-rc.1` 移来）                                 | 严格等于 `3.0.0-rc.1`；`2.0.0-rc.1` 仍可按精确版本安装                 |
+| T10 | `v3` / `v2`         | 都不存在（首个稳定版之前不设置；`v2` 从未发布）                      | `v3` 缺失或指向 3.x 稳定版；`v2` 缺失                                   |
+| T11 | `verifyDistTagsCli` | 打印通过                                                             | 退出码 0                                                               |
+
+## 3.x-3. 场景清单
+
+标记约定：`M({...})` 表示让 agent 调用 `memory` 工具；`CTX` 表示模型请求的 system/消息上下文；
+`$MEM` = `$HOME/.config/opencode/memory`。**未标 `记录` 的条目均为 `阻塞`。**
+
+### A. 加载与静态指令
+
+| ID | 步骤 / 命令                                                                 | 预期结果                                                                 | PASS 判定                                              |
+| -- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| A1 | 全新 HOME 启动（不调用任何工具），`ls -la "$MEM"`                            | memory 目录/文件尚未创建（惰性创建）                                     | 目录不存在或为空，无 `BOOTSTRAP.md`                    |
+| A2 | 查看命令列表                                                                | 不存在 `/memory-init`、`/memory-consolidate`                             | 两个命令都不出现                                       |
+| A3 | 检查 tool schema                                                            | `memory` 只有 `remember` / `forget` / `list` 三个 action                  | 三动作齐全；`read/write/edit/delete/search` 被拒       |
+| A4 | 全新会话首次请求 `CTX`                                                      | 含约 230 字符静态 `<memory data-only="true">` 说明段，不出现旧 `# Memory Context` / `BOOTSTRAP.md` | 静态段存在且无旧段                                     |
+
+### B. 首次运行与显式工具
+
+| ID | 步骤 / 命令                                                                 | 预期结果                                                                 | PASS 判定                                              |
+| -- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------ |
+| B1 | `M({ action: "list" })`                                                     | `No stored memory facts yet.`                                            | 空结果不抛异常                                         |
+| B2 | `M({ action: "remember", text: "测试记忆：回复先给结论", scope: "global" })` | 返回类似 `[global] Remembered [g1] (fact): ...`；立即在同一会话 `list` 可见 | 返回含 `[g1]`，且 `list` 可见                          |
+| B3 | 检查落盘                                                                    | `$MEM/MEMORY.md` 存在，含 `<!-- next-id: N -->`、`## Facts` 与 `- [g1] ...`；`$MEM/.git` 存在且有提交 | 文件结构、ID 与 git 提交都存在                         |
+| B4 | `M({ action: "remember", text: "同一项目事实", scope: "project" })`（在 proj-a） | 写入 `$MEM/projects/rc-check/proj-a/MEMORY.md`，ID 为 `p1`                | 路径与 `[p1]` 正确                                     |
+| B5 | `M({ action: "forget", id: "p1" })`（或 `query`）                            | 事实被删除；同文件其他事实保留                                           | 只删除目标条目，文件完整                               |
+| B6 | `M({ action: "remember", text: "sk-... 伪密钥" })`                           | 被密钥规则拒绝，不落盘、不产生 git 提交                                  | 返回拒绝原因，文件与 git 不变                          |
+| B7 | 连续两次 `remember` 相同/近似文本                                            | 第二次返回 `Not added (duplicate)`                                       | 不产生重复条目                                         |
+
+### C. 注入、冻结快照与微召回
+
+| ID | 步骤 / 命令                                                                              | 预期结果                                                                                         | PASS 判定                                              |
+| -- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| C1 | 同一会话连发两次请求对比 `CTX`                                                           | 完全一致，无当天日期等动态串                                                                     | diff 为空                                              |
+| C2 | 用 `remember` 写入后同会话再请求                                                         | 新事实立即出现在 `CTX`（显式写入失效快照）                                                       | `CTX` 出现新事实                                       |
+| C3 | 后台观察者写入后（见 D1），**不**新开会话直接再请求；然后新开会话请求                    | 当前会话 `CTX` 不变；新会话包含后台写入的事实                                                    | 当前会话冻结且新会话可见                               |
+| C4 | 触发 compaction 后再请求                                                                 | 快照刷新，后台写入生效                                                                           | `CTX` 含最新事实                                       |
+| C5 | 把事实撑到超过 `limits.alwaysOnMaxChars`，发送包含关键词的非寒暄 user 消息               | 常驻部分按 `preference → decision → pitfall → fact` 装入；溢出相关事实以 `<recalled-memory data-only="true">` 附在该 user 消息尾部，最多 3 条、≤600 字符 | 结构、上限与优先级符合                                 |
+| C6 | 发送寒暄短句（如 `hi`/`好的`）                                                            | 不附加 `<recalled-memory>`                                                                       | 无召回块                                               |
+
+### D. 后台观察者（3.x 核心）
+
+| ID | 步骤 / 命令                                                                                   | 预期结果                                                                                                                                          | PASS 判定                                              |
+| -- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| D1 | `OPM_DEBUG=1` 启动，在**主会话**（非 subagent）聊一段有偏好/决策/踩坑/事实的内容，等空闲后看日志并新开会话 | 日志出现观察者实际执行/跳过原因；默认 30s 冷却后执行提取；新会话 `CTX` 含新事实；空闲回调不阻塞用户响应                                            | 事实被写入且新会话可见；日志无异常                     |
+| D2 | 让主会话触发一个 subagent 子会话并让其空闲                                                    | 子会话被跳过（`OPM_DEBUG=1` 可见 `observer skip: subagent`，或行为上无写入）                                                                      | 子会话不触发提取                                       |
+| D3 | 只发很短的对话（新增摘要 `< minDigestChars` 且无工具错误）                                    | 不调用 LLM，日志含 `digest_too_short`；游标仍推进（后续新内容可继续观察）                                                                         | 无 LLM 调用、无事实写入                                |
+| D4 | 30 秒内再次空闲触发；再设 `observer.cooldownMs: 0` 重复                                              | 默认配置第二次被 `cooldown` 跳过；设 0 后不冷却                                                                                                    | 冷却生效且可配置关闭                                   |
+| D5 | 构造新增/更新/删除/无变化四类对话（或 fixture 测试）                                          | 观察者输出 `ops` 后分别新增、更新已有事实、删除事实；无变化时不改文件                                              | 四类操作正确，ID 稳定，无无意义重写                    |
+| D6 | **隐私/ provider 验收**：`OPM_DEBUG=1` 观察一次真实 idle 提取；再设 `"observer": false` 重复；再设 `"observer.model": {"providerID":"...","id":"..."}` | 启用时经 `ctx.experimental.generate.text` 调用**模型 provider**，发送内容仅为有界摘要（≤6000 字符：user 文本、assistant 结论、精简 tool 错误、修改文件列表）+ 现有事实；`observer:false` 时完全不调用、不发起该网络请求，仅保留显式工具；指定 `observer.model` 时使用该模型；调试日志只含原因/计数，不含对话原文或事实文本 | 行为与上述完全一致；`observer:false` 仍有请求即 S1 阻塞 |
+| D7 | 设置 `observer.timeoutMs: 1` 或让模型调用失败                                               | 观察者超时/失败被捕获，日志记录原因，宿主会话与已有 `MEMORY.md` 不受影响                                                                            | 会话不中断、文件未损坏                                 |
+| D8 | 触发 `compaction`（有未观察的新内容）                                                        | compaction 前同步兜底提取（不受 cooldown 限制），等待进行中的 idle 观察结束；同一压缩快照重复触发被 `duplicate_compaction` 跳过                     | 压缩前事实不丢失，无重复写入                           |
+| D9 | 让模型返回含密钥或与现有事实近似重复的 `add`                                                  | 密钥 op 被拒绝；重复 op 被去重；不写入敏感内容                                                                                                    | 文件与 git 中均无密钥/重复条目                         |
+| D10 | 让事实数/字符数超预算（或配置很小的 limits）                                                  | 超出时跳过/返回 `over_fact_limit` / `over_char_budget`，已有数据不被破坏；单条规范化为单行 ≤200 字符                                              | 预算生效且文件完整                                     |
+
+### E. 多项目与隔离
+
+| ID | 步骤 / 命令                                                                 | 预期结果                                                                     | PASS 判定                                |
+| -- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------- |
+| E1 | proj-a、proj-b 各自 `remember` 一条项目事实                                 | 分别落在 `projects/rc-check/proj-a/` 与 `projects/rc-check/proj-b/`          | 各自独立且内容正确                       |
+| E2 | proj-a 会话的 `CTX` 与 `list scope=project`                                  | 不含 proj-b 的任何项目事实                                                    | 0 处交叉（交叉即 FAIL）                  |
+| E3 | 在 `$HOME` 或非 git 目录测试 project 探测降级                                | 探测失败时项目写入降级为全局 `MEMORY.md`，不崩溃；非法 remote 字符被安全化并附哈希 | 行为符合且日志无异常                     |
+| E4 | 同一项目开两个 session 分别 `list`                                          | 共享项目事实，同时各自可见全局事实                                            | 两个会话结果一致                         |
+
+### F. 旧数据兼容（E3：从 1.2.1 / 2.0.0-rc.1 升级）
+
+| ID | 步骤 / 命令                                                                 | 预期结果                                                                                     | PASS 判定                                |
+| -- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| F1 | 临时 HOME 放入旧 `MEMORY.md`（含非结构化段落）、`IDENTITY.md`、`USER.md`、`daily/`，启动并看 `CTX` | 旧 `MEMORY.md` 非结构化内容保留在 `## Notes`（预算内注入）；`USER.md` 仅只读兼容注入；`IDENTITY.md` 与 `daily/` 不被读取/注入；`origin: external` 块被忽略 | 无数据丢失、无 external 注入、旧 daily 被忽略 |
+| F2 | 写一条新事实后检查旧文件                                                        | 旧 `IDENTITY.md` / `daily/` 仍留在磁盘上不被删除；`USER.md` 不被改写                          | 旧文件仍在且未被写入                     |
+| F3 | 把旧配置 `plugin: [...]` 改为 `plugins: [...]` 并指向 3.0.0-rc.1                  | 插件加载、`memory list` 可用，旧事实可读（`Notes` 或结构化）                                  | 加载成功且旧数据可读                     |
+
+### G. 配置与迁移守卫
+
+| ID | 步骤 / 命令                                                                 | 预期结果                                                                 | PASS 判定                                |
+| -- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
+| G1 | 配置 `options.observer: false`、`options.limits` 自定义值、未知字段           | `observer:false` 关闭后台提取；limits 生效；未知字段被静默忽略不报错      | 三项符合                                 |
+| G2 | 配置 `options.observer.model` 只写一半（缺 `providerID` 或 `id`）             | 启动报配置错误或按文档明确拒绝，不静默使用错误模型                        | 行为可理解且无崩溃                       |
+| G3 | 配置 `mode: "remote"` / `remote` 块 / `OPM_MODE=remote`                       | 抛迁移错误，含 `Remote mode is no longer supported in this package.` 与 `@devcxl/cabbage-memory`；不回退本地、不写文件、无网络请求 | 错误文本匹配且 `$MEM` 无新增             |
+
+### H. 包与 registry 卫生
+
+| ID | 步骤 / 命令                                                                 | 预期结果                                                                                    | PASS 判定                                |
+| -- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| H1 | R6 的 pack 清单                                                             | 只有 `dist/**` 与 `package.json`，无远程/向量残留                                            | 清单符合                                 |
+| H2 | README（中英）与 npm 页面表述                                               | 明确当前 dist-tag 实际状态（`latest=1.2.1`、`rc=2.0.0-rc.1`、无 `v2`/`v3`），不把 `@v2` 当可用安装写法；说明 2.x 历史线与 3.x 目标线 | 0 处误导性 `@v2` 安装指引                 |
+| H3 | dist-tags                                                                   | `latest=1.2.1`、`rc=3.0.0-rc.1`，无 `v3`、无 `v2`                                            | 严格匹配                                 |
+| H4 | GitHub Release：tag `v3.0.0-rc.1`、勾选 prerelease、正文用 3.x RC 模板        | tag 与包版本一致；是 prerelease；正文含 `@3.0.0-rc.1` 或 `@rc`、隐私披露、macOS/Windows 未验证 | 全部满足                                 |
+| H5 | `记录` provenance                                                           | 有 attestations，或发布说明写明未启用                                                        | 二者之一成立                             |
+| H6 | 降级演练：本地 Verdaccio（不碰生产 npm）演练 `dist-tag add` / `rm` / `deprecate` | 三步成功且指向符合预期；生产 `latest` 仍为 `1.2.1`                                            | 演练记录完整                             |
+
+## 3.x-4. 阻塞判定
+
+**可以发布**，当且仅当：
+
+1. §3.x-1 全部 `PASS`；§3.x-2 安装 smoke 的阻塞项 `PASS`。
+2. §3.x-3 中所有 `阻塞` 条目 `PASS`，`记录` 条目已归档结论。
+3. 发布后 dist-tags 为 `latest=1.2.1`、`rc=3.0.0-rc.1`，无 `v3`（或指向 3.x 稳定版）。
+4. 无 open 的 S1 / S2。
+
+以下任一情形**直接阻塞**：
+
+- 任何数据丢失或记忆文件损坏（含旧 `MEMORY.md` 内容未保留在 `## Notes`）。
+- Linux + OpenCode 2.3.x 上加载失败，或 `memory` 的 `remember` / `forget` / `list` 不可用。
+- **`observer: false` 时仍向模型 provider 发起观察者请求**；或观察者发送超出摘要范围的内容（如原始密钥、完整日志）。
+- 发布说明缺失 observer 向模型 provider 发送对话摘要的隐私/计费披露。
+- `mode: "remote"` 静默回退 local（必须报迁移错误）。
+- `latest` 不等于 `1.2.1`（按 S1 处理）。
+- 多项目之间能看到对方的项目记忆。
+- 包内出现远程代码或 `vectra` / `@huggingface/transformers` / ONNX 重依赖残留。
+
+**不阻塞但必须披露**（写进 RC 发布说明的 Known limitations）：
+
+- macOS / Windows 未验证；OpenCode 2.0.x–2.2.x 不支持。
+- 后台观察者会把有界对话摘要（≤6000 字符）与现有事实发给配置的模型 provider，可能产生费用；可用
+  `observer: false` 关闭或 `observer.model` 指定模型。
+- 后台观察者写入只在 新会话 / compaction 后 / 显式工具写入后对当前会话可见（冻结快照）。
+- `daily/` 与 `IDENTITY.md` 保留在磁盘但不自动迁移。
+- 2.x 历史线无稳定版、无 `v2` tag；`3.0.0-rc.1` 发布后 `rc` 从 `2.0.0-rc.1` 移走。
+- 无外部 3.x 反馈时，稳定版说明写 `No external 3.x feedback was received before promotion.`
+
+**FAIL 处理**：在 3.x RC issue 为每个失败项开独立 issue（环境、条目 ID、命令、期望、实际、证据、
+S1/S2/S3）。修复后发 `rc.2`，7 天观察窗口从 `rc.2` 重新计时。
+
+## 3.x-5. 证据归档
+
+证据不进仓库，只在 3.x RC issue 留链接与判定表；目录命名与环境事实记录同下文 §7（保留到 `3.0.0`
+发布后 7 天）。**脱敏警告**：观察者相关日志/抓包可能包含对话摘要、provider 请求信息；贴证据前必须去掉
+对话原文、事实文本、API key、token 与真实用户名路径（用 `$HOME` 代替）。
+
+---
+
+# 以下为 2.0.0-rc.1 / 2.x 历史存档
+
+> ⚠️ **历史存档**：以下清单针对 2.0.0-rc.1 / v2.1 实现（向量检索、daily、`/memory-init`），不再适用于
+> 3.x。2.x 稳定版 `2.0.0` 未发布，npm 上不存在 `v2` dist-tag。3.x 验收请使用上方清单。
+
+> 适用: `@devcxl/opencode-memory` V2 线 RC 验收（历史） | 更新日期: 2026-11-15
 > 前置决策: #10（RC 门禁）、#11（验证矩阵）、#12（回滚策略）、#24（本清单）
 > 配套文档: [回滚 Runbook](./rollback-runbook.md) · [迁移指南](../migration-v2.md) · [发布说明模板](./release-notes-templates.md) · [本地插件流程](./architecture-flow.md)
 
