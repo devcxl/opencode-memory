@@ -12,6 +12,12 @@ on:
   release:
     types:
       - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已发布的 release tag（如 v3.0.0）
+        required: true
+        type: string
 
 # id-token: write 供 npm provenance 使用（sigstore 签名，用户可 `npm audit signatures` 校验来源）。
 # 仓库是 public + GitHub 托管 runner + 包 repository 字段与仓库 URL 一致，满足 provenance 前提。
@@ -22,7 +28,7 @@ permissions:
 jobs:
   publish:
     # 1.x 是 V1 布局，不在 V2 流水线里；1.2.1 由维护者手动 npm publish。
-    if: ${{ !startsWith(github.event.release.tag_name, 'v1.') }}
+    if: ${{ !startsWith(github.event.release.tag_name || inputs.tag, 'v1.') }}
     name: 发布到 npm registry
     runs-on: ubuntu-latest
 
@@ -30,7 +36,7 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
           fetch-depth: 0
 
       # 发布策略（dist-tag、允许的基底分支、registry 校验）始终取自默认分支：
@@ -82,7 +88,7 @@ jobs:
       - name: Validate release tag matches package version
         env:
           EXPECTED_TAG: v${{ steps.package.outputs.version }}
-          CURRENT_TAG: ${{ github.event.release.tag_name }}
+          CURRENT_TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           if [ "$CURRENT_TAG" != "$EXPECTED_TAG" ]; then
             echo "::error::GitHub Release tag ($CURRENT_TAG) 与 apps/plugin/package.json 版本不一致，期望为 $EXPECTED_TAG"
@@ -93,7 +99,7 @@ jobs:
       # v1 树缺少 apps/plugin/package.json，会在 layout guard 处明确失败。
       - name: Ensure release commit is reachable from default branch
         env:
-          CURRENT_TAG: ${{ github.event.release.tag_name }}
+          CURRENT_TAG: ${{ github.event.release.tag_name || inputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           git fetch origin "$DEFAULT_BRANCH"
@@ -140,7 +146,26 @@ jobs:
           # --provenance：由 GitHub OIDC 生成 sigstore 签名，用户可用 `npm audit signatures` 校验。
           # --access public：scoped public 包的首次发布必须显式声明，之后也保证不会误发成 private。
           # 应急路径：若 registry/OIDC 侧导致 provenance 不可用，去掉 --provenance 重跑，并在 incident issue 记录原因。
-          npm publish --ignore-scripts --provenance --access public --tag "$DIST_TAG"
+          #
+          # npm CLI 拒绝把有效 SemVer range（如 v3）作为 --tag / dist-tag add 参数
+          # （"Tag name must not be a valid SemVer range: v3"）。对这类 dist-tag：
+          # 先发布到非 SemVer 的临时 tag，再通过 registry API 设置目标 tag，最后移除临时 tag。
+          case "$DIST_TAG" in
+            v2|v3)
+              TEMP_TAG="stable-tmp"
+              VERSION=$(node -p "require('./package.json').version")
+              npm publish --ignore-scripts --provenance --access public --tag "$TEMP_TAG"
+              curl -fsS -X PUT \
+                -H "Authorization: Bearer ${NODE_AUTH_TOKEN}" \
+                -H "Content-Type: application/json" \
+                --data "\"${VERSION}\"" \
+                "https://registry.npmjs.org/-/package/@devcxl%2fopencode-memory/dist-tags/${DIST_TAG}"
+              npm dist-tag rm @devcxl/opencode-memory "$TEMP_TAG"
+              ;;
+            *)
+              npm publish --ignore-scripts --provenance --access public --tag "$DIST_TAG"
+              ;;
+          esac
 
       - name: Verify published version and dist-tags
         env:
@@ -170,8 +195,8 @@ jobs:
 
       - name: Write summary
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_NAME: ${{ github.event.release.name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_NAME: ${{ github.event.release.name || inputs.tag }}
           VERSION: ${{ steps.package.outputs.version }}
           DIST_TAG: ${{ steps.package.outputs.dist_tag }}
         run: |
