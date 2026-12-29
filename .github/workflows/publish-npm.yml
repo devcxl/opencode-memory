@@ -154,13 +154,31 @@ jobs:
             v2|v3)
               TEMP_TAG="stable-tmp"
               VERSION=$(node -p "require('./package.json').version")
-              npm publish --ignore-scripts --provenance --access public --tag "$TEMP_TAG"
-              curl -fsS -X PUT \
+              if npm view "@devcxl/opencode-memory@${VERSION}" version --prefer-online >/dev/null 2>&1; then
+                echo "Version ${VERSION} already published; skipping npm publish"
+              else
+                npm publish --ignore-scripts --provenance --access public --tag "$TEMP_TAG"
+                # 新版本在 registry 异步处理，等待版本可见后再设置 dist-tag
+                for i in $(seq 1 30); do
+                  if npm view "@devcxl/opencode-memory@${VERSION}" version --prefer-online >/dev/null 2>&1; then
+                    break
+                  fi
+                  sleep 10
+                done
+              fi
+              BODY_FILE=$(mktemp)
+              STATUS=$(curl -sS -o "$BODY_FILE" -w '%{http_code}' -X PUT \
                 -H "Authorization: Bearer ${NODE_AUTH_TOKEN}" \
                 -H "Content-Type: application/json" \
                 --data "\"${VERSION}\"" \
-                "https://registry.npmjs.org/-/package/@devcxl%2fopencode-memory/dist-tags/${DIST_TAG}"
-              npm dist-tag rm @devcxl/opencode-memory "$TEMP_TAG"
+                "https://registry.npmjs.org/-/package/@devcxl%2fopencode-memory/dist-tags/${DIST_TAG}")
+              echo "dist-tag PUT ${DIST_TAG} -> HTTP ${STATUS}: $(cat "$BODY_FILE")"
+              rm -f "$BODY_FILE"
+              case "$STATUS" in
+                2*) ;;
+                *) echo "::error::设置 dist-tag ${DIST_TAG} 失败（HTTP ${STATUS}）"; exit 1 ;;
+              esac
+              npm dist-tag rm @devcxl/opencode-memory "$TEMP_TAG" >/dev/null 2>&1 || true
               ;;
             *)
               npm publish --ignore-scripts --provenance --access public --tag "$DIST_TAG"
