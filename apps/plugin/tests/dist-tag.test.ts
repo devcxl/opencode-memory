@@ -17,11 +17,11 @@ test("1.x 映射到 latest", () => {
   expect(resolveDistTag("1.2.1")).toBe("latest");
 });
 
-test("2.x 稳定版映射到 v2", () => {
-  expect(resolveDistTag("2.0.0")).toBe("v2");
-  expect(resolveDistTag("2.0.1")).toBe("v2");
-  expect(resolveDistTag("2.1.0")).toBe("v2");
-  expect(resolveDistTag("2.0.0+build.5")).toBe("v2");
+test("2.x 稳定版映射到 v2-stable", () => {
+  expect(resolveDistTag("2.0.0")).toBe("v2-stable");
+  expect(resolveDistTag("2.0.1")).toBe("v2-stable");
+  expect(resolveDistTag("2.1.0")).toBe("v2-stable");
+  expect(resolveDistTag("2.0.0+build.5")).toBe("v2-stable");
 });
 
 test("2.x prerelease 映射到 rc", () => {
@@ -30,9 +30,9 @@ test("2.x prerelease 映射到 rc", () => {
   expect(resolveDistTag("2.0.0-rc.2")).toBe("rc");
 });
 
-test("3.x 稳定版映射到 v3，prerelease 映射到 rc", () => {
-  expect(resolveDistTag("3.0.0")).toBe("v3");
-  expect(resolveDistTag("3.1.2")).toBe("v3");
+test("3.x 稳定版映射到 v3-stable，prerelease 映射到 rc", () => {
+  expect(resolveDistTag("3.0.0")).toBe("v3-stable");
+  expect(resolveDistTag("3.1.2")).toBe("v3-stable");
   expect(resolveDistTag("3.0.0-rc.1")).toBe("rc");
   expect(resolveDistTag("3.2.0-beta.1")).toBe("rc");
 });
@@ -110,7 +110,7 @@ test("CLI 输出映射结果并以 0 退出", () => {
   });
 
   expect(result.exitCode).toBe(0);
-  expect(result.stdout.toString().trim()).toBe("v2");
+  expect(result.stdout.toString().trim()).toBe("v2-stable");
 });
 
 test("CLI 缺少版本参数时输出用法并以非零退出", () => {

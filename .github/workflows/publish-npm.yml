@@ -4,8 +4,10 @@ name: Publish to npm
 #
 # dist-tag 策略（唯一实现在 apps/plugin/src/release/distTag.ts）：
 #   1.x  → latest（V1 线，永久占据 latest）
-#   2.x  → v2（稳定） / rc（prerelease）
-#   3.x  → v3（稳定） / rc（prerelease）
+#   2.x  → v2-stable（稳定） / rc（prerelease）
+#   3.x  → v3-stable（稳定） / rc（prerelease）
+# 稳定版 tag 必须带 `-stable` 后缀：npm CLI 与 registry 都拒绝把合法 SemVer range
+# （如 v2、v3）当作 dist-tag。
 # rc 表示当前预发布线，同一时间只承接一个预发布版本。
 # 发布后必须回读 registry 校验 version 与 dist-tags；latest 被切到 2.x/3.x 属于 S1 事故。
 on:
@@ -146,44 +148,18 @@ jobs:
           # --provenance：由 GitHub OIDC 生成 sigstore 签名，用户可用 `npm audit signatures` 校验。
           # --access public：scoped public 包的首次发布必须显式声明，之后也保证不会误发成 private。
           # 应急路径：若 registry/OIDC 侧导致 provenance 不可用，去掉 --provenance 重跑，并在 incident issue 记录原因。
-          #
-          # npm CLI 拒绝把有效 SemVer range（如 v3）作为 --tag / dist-tag add 参数
-          # （"Tag name must not be a valid SemVer range: v3"）。对这类 dist-tag：
-          # 先发布到非 SemVer 的临时 tag，再通过 registry API 设置目标 tag，最后移除临时 tag。
-          case "$DIST_TAG" in
-            v2|v3)
-              TEMP_TAG="stable-tmp"
-              VERSION=$(node -p "require('./package.json').version")
-              if npm view "@devcxl/opencode-memory@${VERSION}" version --prefer-online >/dev/null 2>&1; then
-                echo "Version ${VERSION} already published; skipping npm publish"
-              else
-                npm publish --ignore-scripts --provenance --access public --tag "$TEMP_TAG"
-                # 新版本在 registry 异步处理，等待版本可见后再设置 dist-tag
-                for i in $(seq 1 30); do
-                  if npm view "@devcxl/opencode-memory@${VERSION}" version --prefer-online >/dev/null 2>&1; then
-                    break
-                  fi
-                  sleep 10
-                done
-              fi
-              BODY_FILE=$(mktemp)
-              STATUS=$(curl -sS -o "$BODY_FILE" -w '%{http_code}' -X PUT \
-                -H "Authorization: Bearer ${NODE_AUTH_TOKEN}" \
-                -H "Content-Type: application/json" \
-                --data "\"${VERSION}\"" \
-                "https://registry.npmjs.org/-/package/@devcxl%2fopencode-memory/dist-tags/${DIST_TAG}")
-              echo "dist-tag PUT ${DIST_TAG} -> HTTP ${STATUS}: $(cat "$BODY_FILE")"
-              rm -f "$BODY_FILE"
-              case "$STATUS" in
-                2*) ;;
-                *) echo "::error::设置 dist-tag ${DIST_TAG} 失败（HTTP ${STATUS}）"; exit 1 ;;
-              esac
-              npm dist-tag rm @devcxl/opencode-memory "$TEMP_TAG" >/dev/null 2>&1 || true
-              ;;
-            *)
-              npm publish --ignore-scripts --provenance --access public --tag "$DIST_TAG"
-              ;;
-          esac
+          VERSION=$(node -p "require('./package.json').version")
+          if npm view "@devcxl/opencode-memory@${VERSION}" version --prefer-online >/dev/null 2>&1; then
+            # 版本已存在（例如上次发布在设置 dist-tag 前中断）：不改版本，只确保 dist-tag 指向它。
+            echo "Version ${VERSION} already published; ensuring dist-tag ${DIST_TAG}"
+            npm dist-tag add "@devcxl/opencode-memory@${VERSION}" "$DIST_TAG"
+          else
+            npm publish --ignore-scripts --provenance --access public --tag "$DIST_TAG"
+          fi
+          # 一次性清理：3.0.0 首次发布中断时留下的临时 tag。
+          if npm dist-tag ls @devcxl/opencode-memory 2>/dev/null | grep -q '^stable-tmp:'; then
+            npm dist-tag rm @devcxl/opencode-memory stable-tmp
+          fi
 
       - name: Verify published version and dist-tags
         env:
@@ -192,7 +168,7 @@ jobs:
           DIST_TAG: ${{ steps.package.outputs.dist_tag }}
         run: |
           # registry 是最终事实来源：发布后回读 version 与 dist-tags。
-          # 期望：本次版本已上线；dist-tag 指向本次版本；latest 仍指 V1；v2 只指 2.x 稳定版；v3 只指 3.x 稳定版；rc 只指预发布版。
+          # 期望：本次版本已上线；dist-tag 指向本次版本；latest 仍指 V1；v2-stable 只指 2.x 稳定版；v3-stable 只指 3.x 稳定版；rc 只指预发布版。
           PUBLISHED_VERSION=""
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18; do
             if PUBLISHED_VERSION=$(npm view "${PKG}@${VERSION}" version --prefer-online 2>/dev/null); then
@@ -228,5 +204,5 @@ jobs:
             echo "- Provenance: enabled (\`--provenance --access public\`)"
             echo "- Registry: \`https://registry.npmjs.org/\`"
             echo ""
-            echo "已回读 registry 校验 version 与 dist-tags（latest 保持 V1，v2/rc 只承接 2.x）。"
+            echo "已回读 registry 校验 version 与 dist-tags（latest 保持 V1，v2-stable/v3-stable/rc 与版本规则自洽）。"
           } >> "$GITHUB_STEP_SUMMARY"

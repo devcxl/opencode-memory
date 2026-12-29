@@ -14,11 +14,11 @@
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@devcxl/opencode-memory@v3"],
+  "plugins": ["@devcxl/opencode-memory@v3-stable"],
 }
 ```
 
-`3.0.0` 稳定版可用 `@v3` 或固定 `"@devcxl/opencode-memory@3.0.0"`；`@rc` 仍指向预发布 `"@devcxl/opencode-memory@3.0.0-rc.2"`（也可精确安装）。
+`3.0.0` 稳定版可用 `@v3-stable` 或固定 `"@devcxl/opencode-memory@3.0.0"`；`@rc` 仍指向预发布 `"@devcxl/opencode-memory@3.0.0-rc.2"`（也可精确安装）。
 
 确认已加载：
 
@@ -42,7 +42,7 @@ opencode plugin list            # 看实际安装版本
 {
   "plugins": [
     {
-      "package": "@devcxl/opencode-memory@v3",
+      "package": "@devcxl/opencode-memory@v3-stable",
       "options": {
         "limits": {
           "globalMaxChars": 2000,
@@ -139,7 +139,7 @@ OPM_DEBUG=1 opencode
 ## Decisions
 
 - [p1] 插件保持纯 TS，不引入向量数据库。
-- [p3] 发布 dist-tag：3.x 稳定版走 v3，预发布走 rc。
+- [p3] 发布 dist-tag：3.x 稳定版走 v3-stable，预发布走 rc。
 ```
 
 - 分区固定为 `Preferences` / `Decisions` / `Pitfalls` / `Facts`，另可能保留 `## Notes`（旧版或人工手写内容，原样保留）。
@@ -176,7 +176,7 @@ OPM_DEBUG=1 opencode
 自然语言示例：
 
 ```text
-记住：这个仓库的发布规则是 3.x 稳定版发 v3，预发布发 rc。
+记住：这个仓库的发布规则是 3.x 稳定版发 v3-stable，预发布发 rc。
 记住：所有回复先用中文，先给结论。
 忘掉关于“临时端口”的记忆。
 列出你现在存了哪些记忆。

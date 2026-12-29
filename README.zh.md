@@ -20,14 +20,14 @@
 | 你的 OpenCode       | 安装写法                                                  | 配置键    | npm 实际状态 / 版本线                                  |
 | ------------------- | --------------------------------------------------------- | --------- | ------------------------------------------------------ |
 | V1                  | `plugin: ["@devcxl/opencode-memory"]` 或固定 `@1.2.1`     | `plugin`  | `latest` → `1.2.1`（V1 维护线）                        |
-| V2（≥ 2.3.x）       | `plugins: ["@devcxl/opencode-memory@v3"]` 或固定 `@3.0.0` | `plugins` | `v3` → `3.0.0`（3.x 稳定版）；`rc` → `3.0.0-rc.2`（预发布） |
-| V2（≥ 2.3.x）旧架构 | `plugins: ["@devcxl/opencode-memory@2.0.0-rc.1"]`（仅精确版本） | `plugins` | 2.x 历史线：只发布过 `2.0.0-rc.1`，无 `2.0.0` 稳定版，**无 `v2` tag** |
+| V2（≥ 2.3.x）       | `plugins: ["@devcxl/opencode-memory@v3-stable"]` 或固定 `@3.0.0` | `plugins` | `v3-stable` → `3.0.0`（3.x 稳定版）；`rc` → `3.0.0-rc.2`（预发布） |
+| V2（≥ 2.3.x）旧架构 | `plugins: ["@devcxl/opencode-memory@2.0.0-rc.1"]`（仅精确版本） | `plugins` | 2.x 历史线：只发布过 `2.0.0-rc.1`，无 `2.0.0` 稳定版，**无 `v2`/`v2-stable` tag** |
 
-当前 npm dist-tags（2026-12-29）：`latest=1.2.1`、`v3=3.0.0`、`rc=3.0.0-rc.2`，没有 `v2`。
+当前 npm dist-tags（2026-12-29）：`latest=1.2.1`、`v3-stable=3.0.0`、`rc=3.0.0-rc.2`，没有 `v2`/`v2-stable`。
 
 - `latest` 刻意停留在 V1 线：V1 用户会被 `latest` 自动更新，而 V2-only 的包在 V1 里根本无法加载。
-- **2.x 是历史线**：上一代向量/daily 架构只发布过预发布 `2.0.0-rc.1`（已不再由 `rc` 指向，仍可按精确版本安装），稳定版未发布并已由 3.x 线取代；不要按 `@v2` 安装，它不存在。
-- **3.x 是当前线**：`3.0.0` 是 `v3` dist-tag 上的稳定版；`rc` 仍指向预发布 `3.0.0-rc.2`（也可按精确版本安装）。
+- **2.x 是历史线**：上一代向量/daily 架构只发布过预发布 `2.0.0-rc.1`（已不再由 `rc` 指向，仍可按精确版本安装），稳定版未发布并已由 3.x 线取代；不要按 `@v2` 安装，它不是合法 npm dist-tag（也不存在 `v2-stable`）。
+- **3.x 是当前线**：`3.0.0` 是 `v3-stable` dist-tag 上的稳定版；`rc` 仍指向预发布 `3.0.0-rc.2`（也可按精确版本安装）。
 
 - 需要 **OpenCode 2.3.x**（运行时依赖 `@opencode/plugin@^2.3.2`）。
 - 运行时依赖只有 `@opencode/plugin` 与 `zod`——没有 ONNX，也没有向量数据库。
@@ -48,11 +48,11 @@
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@devcxl/opencode-memory@v3"],
+  "plugins": ["@devcxl/opencode-memory@v3-stable"],
 }
 ```
 
-> 注意：`3.0.0` 是 `v3` dist-tag 上的稳定版。请使用 `@v3` 或固定 `@3.0.0`；`rc` 仍指向预发布 `3.0.0-rc.2`，`latest` 仍是 `1.2.1`（V1 线）。
+> 注意：`3.0.0` 是 `v3-stable` dist-tag 上的稳定版。请使用 `@v3-stable` 或固定 `@3.0.0`；`rc` 仍指向预发布 `3.0.0-rc.2`，`latest` 仍是 `1.2.1`（V1 线）。
 
 需要可复现安装时固定精确版本：
 
@@ -75,21 +75,21 @@ OpenCode V1 的配置键是 `plugin`，并且应使用 V1 线：
 注意：
 
 - V2 读取的是 `plugins`（复数）。残留的 `plugin` 键会被 V2 忽略，插件不会加载，也不会有任何提示。
-- `@v3` 是 dist-tag 而非精确版本：未固定的 npm 插件会被 OpenCode 检查更新。需要可复现安装就固定 `@3.0.0`。
+- `@v3-stable` 是 dist-tag 而非精确版本：未固定的 npm 插件会被 OpenCode 检查更新。需要可复现安装就固定 `@3.0.0`。
 - `opencode plugin list` 可以查看实际安装的版本；`opencode plugin check` 会检查可更新版本
-  （也可以用 `opencode plugin add @devcxl/opencode-memory@v3` 添加）。
+  （也可以用 `opencode plugin add @devcxl/opencode-memory@v3-stable` 添加）。
 - V2 中的本地插件路径必须指向目录。
 
 ### 选项（可选）
 
 `limits` 与 `observer` 都可以通过插件 `options` 配置。对象形式的 `package` 字段同样是一个包 spec：
-里面要写 `@v3`（或精确版本）；省略版本会解析到 `latest`，也就是 V1 线。
+里面要写 `@v3-stable`（或精确版本）；省略版本会解析到 `latest`，也就是 V1 线。
 
 ```jsonc
 {
   "plugins": [
     {
-      "package": "@devcxl/opencode-memory@v3",
+      "package": "@devcxl/opencode-memory@v3-stable",
       "options": {
         "limits": {
           "globalMaxChars": 2000,

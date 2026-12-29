@@ -1,8 +1,8 @@
 # 稳定版验收清单与安装 Smoke 指南（3.0.0）
 
-> 适用: `@devcxl/opencode-memory` **3.x 线**（静默观察者架构）RC 验收 | 更新日期: 2026-12-22
+> 适用: `@devcxl/opencode-memory` **3.x 线**（静默观察者架构）稳定版验收 | 更新日期: 2026-12-29
 > 配套文档: [回滚 Runbook](./rollback-runbook.md) · [使用指南](../usage.md) · [发布说明模板](./release-notes-templates.md) · [架构流程](./architecture-flow.md)
-> 2.0.0-rc.1 / 2.x 验收清单保留在本文档后半部分，**仅作历史存档**（2.x 稳定版未发布、npm 无 `v2` tag）。
+> 2.0.0-rc.1 / 2.x 验收清单保留在本文档后半部分，**仅作历史存档**（2.x 稳定版未发布、npm 无 2.x 稳定版 tag；`v2` 不是合法 npm dist-tag，规则使用 `v2-stable`）。
 
 ---
 
@@ -12,8 +12,8 @@
 RC 发布说明。3.x 是静默观察者架构：**后台观察者会把对话摘要与现有事实发给模型 provider**，这是本清单
 独有的阻塞验收项（见 §3.x D6 与 §3.x 阻塞判定）。
 
-**当前 npm 状态（发布 3.0.0 前）**：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3`、无 `v2`。发布 `3.0.0`
-按 `distTag.ts` 推到 `v3`（`v3=3.0.0`），`rc` 仍指向预发布 `3.0.0-rc.2`；`latest` 必须保持 `1.2.1`。
+**当前 npm 状态（发布 3.0.0 前）**：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3-stable`、无 `v2`/`v2-stable`。发布 `3.0.0`
+按 `distTag.ts` 推到 `v3-stable`（`v3-stable=3.0.0`），`rc` 仍指向预发布 `3.0.0-rc.2`；`latest` 必须保持 `1.2.1`。
 
 ## 3.x-0. 怎么用这份清单
 
@@ -39,7 +39,7 @@ RC 发布说明。3.x 是静默观察者架构：**后台观察者会把对话�
 | R7  | `node -p "require('./package.json').version"` 与 `require('./apps/plugin/package.json').version` | 两者相同且等于 `3.0.0`                                     | 相等且等于发布版本                            |
 | R8  | `node -e "const p=require('./apps/plugin/package.json'); console.log(p.dependencies, p.optionalDependencies, p.overrides)"` | 运行时依赖只有 `@opencode/plugin` 与 `zod`；无 `optionalDependencies` / `overrides` | 无 `@huggingface/transformers`、`vectra`、`onnxruntime-node` |
 | R9  | `rg -n "vectra\|@huggingface/transformers\|onnxruntime" pnpm-lock.yaml apps/plugin/package.json` | 无匹配                                                          | 0 匹配                                        |
-| R10 | `bun apps/plugin/src/release/distTagCli.ts 3.0.0-rc.2` / `3.0.0` / `2.0.0-rc.1` / `1.2.1`        | 依次输出 `rc` / `v3` / `rc` / `latest`                          | 四个都完全正确                                |
+| R10 | `bun apps/plugin/src/release/distTagCli.ts 3.0.0-rc.2` / `3.0.0` / `2.0.0-rc.1` / `1.2.1`        | 依次输出 `rc` / `v3-stable` / `rc` / `latest`                          | 四个都完全正确                                |
 | R11 | `rg -n "providers/remote\|apps/api\|apps/web\|packages/shared" apps README.md README.zh.md`      | 无匹配（历史文档引用除外并记录）                                | `apps/` 与 `dist` 中 0 匹配                   |
 
 ## 3.x-2. 安装 Smoke
@@ -81,15 +81,15 @@ EOF
 
 ```bash
 npm view @devcxl/opencode-memory dist-tags --json | tee "$RC_ROOT/evidence/dist-tags.json"
-bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3 "$RC_ROOT/evidence/dist-tags.json"
+bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3-stable "$RC_ROOT/evidence/dist-tags.json"
 ```
 
 | ID  | 检查点              | 预期                                                                 | PASS 判定                                                              |
 | --- | ------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | T8  | `latest`            | `1.2.1`                                                              | 严格等于 `1.2.1`；出现 2.x/3.x 即 S1，按回滚 runbook 处理              |
 | T9  | `rc`                | `3.0.0-rc.2`（仍指向当前 3.x 预发布）                               | 严格等于 `3.0.0-rc.2`；预发布线保留                                    |
-| T10 | `v3` / `v2`         | `v3=3.0.0`；`v2` 不存在（2.x 稳定版从未发布）                        | `v3` 严格等于 `3.0.0`；`v2` 缺失                                        |
-| T11 | `verifyDistTagsCli 3.0.0 v3` | 打印通过                                                    | 退出码 0                                                               |
+| T10 | `v3-stable` / `v2-stable`   | `v3-stable=3.0.0`；`v2-stable` 不存在（2.x 稳定版从未发布；`v2` 也不是合法 npm dist-tag） | `v3-stable` 严格等于 `3.0.0`；`v2`/`v2-stable` 缺失                     |
+| T11 | `verifyDistTagsCli 3.0.0 v3-stable` | 打印通过                                                    | 退出码 0                                                               |
 
 ## 3.x-3. 场景清单
 
@@ -173,9 +173,9 @@ bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3 "$RC_ROOT/evidence/dis
 | ID | 步骤 / 命令                                                                 | 预期结果                                                                                    | PASS 判定                                |
 | -- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | H1 | R6 的 pack 清单                                                             | 只有 `dist/**` 与 `package.json`，无远程/向量残留                                            | 清单符合                                 |
-| H2 | README（中英）与 npm 页面表述                                               | 明确当前 dist-tag 实际状态（`latest=1.2.1`、`v3=3.0.0`、`rc=3.0.0-rc.2`、无 `v2`），不把 `@v2` 当可用安装写法；说明 2.x 历史线与 3.x 线 | 0 处误导性 `@v2` 安装指引                 |
-| H3 | dist-tags                                                                   | `latest=1.2.1`、`v3=3.0.0`、`rc=3.0.0-rc.2`，无 `v2`                                         | 严格匹配                                 |
-| H4 | GitHub Release：tag `v3.0.0`、不勾 prerelease、正文用 3.0.0 稳定版模板         | tag 与包版本一致；非 prerelease；正文含 `@v3` 或 `3.0.0`、隐私披露、macOS/Windows 未验证 | 全部满足                                 |
+| H2 | README（中英）与 npm 页面表述                                               | 明确当前 dist-tag 实际状态（`latest=1.2.1`、`v3-stable=3.0.0`、`rc=3.0.0-rc.2`、无 `v2`/`v2-stable`），不把 `@v2` 当可用安装写法；说明 2.x 历史线与 3.x 线 | 0 处误导性 `@v2` 安装指引                 |
+| H3 | dist-tags                                                                   | `latest=1.2.1`、`v3-stable=3.0.0`、`rc=3.0.0-rc.2`，无 `v2`/`v2-stable`                            | 严格匹配                                 |
+| H4 | GitHub Release：tag `v3.0.0`、不勾 prerelease、正文用 3.0.0 稳定版模板         | tag 与包版本一致；非 prerelease；正文含 `@v3-stable` 或 `3.0.0`、隐私披露、macOS/Windows 未验证 | 全部满足                                 |
 | H5 | `记录` provenance                                                           | 有 attestations，或发布说明写明未启用                                                        | 二者之一成立                             |
 | H6 | 降级演练：本地 Verdaccio（不碰生产 npm）演练 `dist-tag add` / `rm` / `deprecate` | 三步成功且指向符合预期；生产 `latest` 仍为 `1.2.1`                                            | 演练记录完整                             |
 
@@ -185,7 +185,7 @@ bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3 "$RC_ROOT/evidence/dis
 
 1. §3.x-1 全部 `PASS`；§3.x-2 安装 smoke 的阻塞项 `PASS`。
 2. §3.x-3 中所有 `阻塞` 条目 `PASS`，`记录` 条目已归档结论。
-3. 发布后 dist-tags 为 `latest=1.2.1`、`v3=3.0.0`、`rc=3.0.0-rc.2`，无 `v2`。
+3. 发布后 dist-tags 为 `latest=1.2.1`、`v3-stable=3.0.0`、`rc=3.0.0-rc.2`，无 `v2`/`v2-stable`。
 4. 无 open 的 S1 / S2。
 
 以下任一情形**直接阻塞**：
@@ -206,7 +206,7 @@ bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3 "$RC_ROOT/evidence/dis
   `observer: false` 关闭或 `observer.model` 指定模型。
 - 后台观察者写入只在 新会话 / compaction 后 / 显式工具写入后对当前会话可见（冻结快照）。
 - `daily/` 与 `IDENTITY.md` 保留在磁盘但不自动迁移。
-- 2.x 历史线无稳定版、无 `v2` tag；`3.0.0-rc.2` 发布后 `rc` 从 `3.0.0-rc.1` 移来；`3.0.0` 发布后 `v3=3.0.0`、`rc` 仍指向 `3.0.0-rc.2`。
+- 2.x 历史线无稳定版、无 2.x 稳定版 tag（`v2`/`v2-stable` 均不存在）；`3.0.0-rc.2` 发布后 `rc` 从 `3.0.0-rc.1` 移来；`3.0.0` 发布后 `v3-stable=3.0.0`、`rc` 仍指向 `3.0.0-rc.2`。
 - 无外部 3.x 反馈时，稳定版说明写 `No external 3.x feedback was received before promotion.`
 
 **FAIL 处理**：在 3.x RC issue 为每个失败项开独立 issue（环境、条目 ID、命令、期望、实际、证据、

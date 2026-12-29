@@ -1,7 +1,7 @@
 # 发布说明模板（3.0.0-rc.2 / 3.0.0 / 1.2.1 / 2.0.0-rc.1 / 2.0.0）
 
-> 当前版本线：3.x（静默观察者架构）| 更新日期: 2026-12-22
-> 1.2.1 与 2.0.x 模板保留为历史存档；2.x 稳定版 `2.0.0` 未发布，npm 上不存在 `v2` dist-tag。
+> 当前版本线：3.x（静默观察者架构）| 更新日期: 2026-12-29
+> 1.2.1 与 2.0.x 模板保留为历史存档；2.x 稳定版 `2.0.0` 未发布，npm 上不存在 2.x 稳定版 dist-tag（`v2` 不是合法 npm dist-tag，规则使用 `v2-stable`）。
 
 > 适用范围: `@devcxl/opencode-memory` | 更新日期: 2026-12-22
 
@@ -16,22 +16,23 @@
 | --------------------- | -------- | ------------ | ------------------------------------------------------------- |
 | `1.2.x`               | `latest` | `1.2.1`      | V1 线，永久占据 `latest`                                      |
 | `2.0.0-rc.N`          | `rc`     | `2.0.0-rc.1` | 历史存档；`2.0.0` 稳定版未发布，npm 上没有 `v2` tag           |
-| `2.0.x`（含 2.0.0）   | `v2`     | `2.0.0`      | 历史存档；该稳定版已由 3.x 线取代，未发布                     |
+| `2.0.x`（含 2.0.0）   | `v2-stable` | `2.0.0`   | 历史存档；该稳定版已由 3.x 线取代，未发布（`v2` 不是合法 npm dist-tag） |
 | `3.0.0-rc.N` / 3.x 预发布 | `rc`     | `3.0.0-rc.2` | 当前预发布线；`rc` 同一时间只承接一个预发布版本               |
-| `3.0.x`（含 3.0.0）   | `v3`     | `3.0.0`      | 当前稳定线；`latest` 不动                                     |
+| `3.0.x`（含 3.0.0）   | `v3-stable`     | `3.0.0`      | 当前稳定线；`latest` 不动                                     |
 
+npm CLI 与 registry 都拒绝把合法 SemVer range（如 `v2`、`v3`）当作 dist-tag，因此稳定版 tag 使用 `v2-stable` / `v3-stable`。
 dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实现规则。当前 registry 状态
-（发布 3.0.0 前）：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3`、无 `v2`。发布 `3.0.0` 会推到 `v3`
-（`v3=3.0.0`），`rc` 仍指向预发布 `3.0.0-rc.2`，`latest` 保持 `1.2.1`。
+（发布 3.0.0 前）：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3-stable`、无 `v2`。发布 `3.0.0` 会推到 `v3-stable`
+（`v3-stable=3.0.0`），`rc` 仍指向预发布 `3.0.0-rc.2`，`latest` 保持 `1.2.1`。
 
 ### 硬性约束
 
-- 3.x 稳定版说明**必须**写 `plugins: ["@devcxl/opencode-memory@v3"]`，并注明 `latest` 仍是 V1（`1.2.1`）。
+- 3.x 稳定版说明**必须**写 `plugins: ["@devcxl/opencode-memory@v3-stable"]`，并注明 `latest` 仍是 V1（`1.2.1`）。
 - **禁止**出现"`latest` 就是 V2/V3"、"`latest` 已升级到 2.x/3.x"、"直接 `npm i @devcxl/opencode-memory`
   即可获得 2.x/3.x"这类表述。`latest` 永远指 V1 线。
 - **禁止**建议用户安装 `@v2`：npm 上不存在 `v2` dist-tag，`2.0.0` 稳定版未发布；2.x 只作为历史线说明，
   唯一已发布版本是 `2.0.0-rc.1`（精确版本可装，但在 `3.0.0-rc.2` 发布后不再由 `rc` 指向）。
-- 3.x RC 版本必须是精确版本或 `@rc`（发布后 `@rc` 指向本轮 3.x RC），不能写 `@v3`。
+- 3.x RC 版本必须是精确版本或 `@rc`（发布后 `@rc` 指向本轮 3.x RC），不能写 `@v3-stable`。
 - 3.x 发布说明**必须**包含观察者隐私披露：后台观察者会把对话摘要与本轮对话摘要发给模型 provider。
 - 只写已发布事实，不写未来承诺（例如"下个版本支持 macOS"）。
 
@@ -43,14 +44,14 @@ dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实
 | `2.0.0-rc.1`  | 历史：tag `v2.0.0-rc.1`，推到 `rc`（现已不再由 `rc` 指向）                                          |
 | `2.0.0`       | 历史：未发布（稳定版已切换到 3.x 线）                                                               |
 | `3.0.0-rc.2`  | 走正常 Release 流程（tag `v3.0.0-rc.2`），自动推到 `rc`                                             |
-| `3.0.0`       | 走正常 Release 流程（tag `v3.0.0`），自动推到 `v3`                                                  |
+| `3.0.0`       | 走正常 Release 流程（tag `v3.0.0`），自动推到 `v3-stable`                                                  |
 
 发布后统一校验：
 
 ```bash
 npm view @devcxl/opencode-memory dist-tags --json
-# 3.0.0 发布后期望：latest=1.2.1；v3=3.0.0；rc=3.0.0-rc.2（预发布）；无 v2
-bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3 <dist-tags.json>
+# 3.0.0 发布后期望：latest=1.2.1；v3-stable=3.0.0；rc=3.0.0-rc.2（预发布）；无 v2
+bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3-stable <dist-tags.json>
 ```
 
 ---
@@ -248,7 +249,7 @@ before `3.0.0`; pin the exact version for reproducible installs.
 ```
 
 `latest` still points at the V1 line (`1.2.1`). Do not install `latest` on OpenCode V2.
-The `v3` dist-tag is reserved for the stable `3.0.x` release and is not published yet.
+The `v3-stable` dist-tag is reserved for the stable `3.0.x` release and is not published yet.
 
 ### Requirements
 
@@ -314,7 +315,7 @@ Rollback runbook: https://github.com/devcxl/opencode-memory/blob/main/docs/dev/r
 
 ## 5. 模板：`3.0.0`（v3 稳定版）
 
-发布对象：`v3`。GitHub Release 名称：`v3.0.0`，不勾 prerelease。
+发布对象：`v3-stable`。GitHub Release 名称：`v3.0.0`，不勾 prerelease。
 发布前提：RC 观察窗口（7 天）结束、无未关闭 S1/S2、[3.x RC 验收清单](./release-checklist.md) 全部阻塞项通过。
 
 ````md
@@ -326,14 +327,15 @@ Rollback runbook: https://github.com/devcxl/opencode-memory/blob/main/docs/dev/r
 
 ```jsonc
 {
-  "plugins": ["@devcxl/opencode-memory@v3"], // or pin an exact 3.0.x version
+  "plugins": ["@devcxl/opencode-memory@v3-stable"], // or pin an exact 3.0.x version
 }
 ```
 
 **`latest` remains the V1 line (`1.2.1`).** It does not point at 3.x and never will during
-this release line. Use `@v3` for the stable 3.x line, or pin an exact version.
-The `rc` dist-tag keeps pointing at the current 3.x pre-release (if any); no `v2` dist-tag
-exists because the 2.x line is historical and never received a stable release.
+this release line. Use `@v3-stable` for the stable 3.x line, or pin an exact version.
+The `rc` dist-tag keeps pointing at the current 3.x pre-release (if any); no 2.x stable
+dist-tag exists (`v2` is not a valid npm dist-tag) because the 2.x line is historical and never
+received a stable release.
 
 ### Requirements
 
@@ -381,9 +383,9 @@ a different model. Stored memory remains local under `~/.config/opencode/memory/
 
 ### Upgrade / downgrade
 
-- From 2.x: back up `~/.config/opencode/memory/`, install `@v3` (or exact `3.0.0`).
+- From 2.x: back up `~/.config/opencode/memory/`, install `@v3-stable` (or exact `3.0.0`).
 - Within 3.x: pin the previous `3.x` version and restart.
-- Back to 2.x: pin `@devcxl/opencode-memory@2.0.0-rc.1` (there is no `v2` tag or `2.0.0` stable).
+- Back to 2.x: pin `@devcxl/opencode-memory@2.0.0-rc.1` (there is no 2.x stable dist-tag or `2.0.0` stable).
 - Back to V1: 1.2.x does not run on OpenCode V2 — downgrade OpenCode to V1 as well.
 
 Usage guide: https://github.com/devcxl/opencode-memory/blob/main/docs/usage.md
@@ -392,7 +394,7 @@ Rollback runbook: https://github.com/devcxl/opencode-memory/blob/main/docs/dev/r
 ### Release validation
 
 - RC observation window: 7 days, no open S1/S2.
-- Verified on Linux + OpenCode 2.3.x: packed tarball install, published `@v3` install,
+- Verified on Linux + OpenCode 2.3.x: packed tarball install, published `@v3-stable` install,
   upgrade from 1.2.1 / 2.0.0-rc.1, multi-project isolation, observer/privacy controls,
   failure paths.
 - External feedback: No external 3.x feedback was received before promotion.
@@ -408,8 +410,8 @@ Rollback runbook: https://github.com/devcxl/opencode-memory/blob/main/docs/dev/r
 # 1. 没有把 latest 说成 V2/V3
 rg -n "latest.*(V2|V3|2\.0|3\.0)|(V2|V3|2\.0|3\.0).*latest" README.md README.zh.md docs
 
-# 2. 3.x 稳定版说明用了 @v3，而不是不存在的 @v2
-rg -n "opencode-memory@v3" docs/dev/release-notes-templates.md
+# 2. 3.x 稳定版说明用了 @v3-stable，而不是不存在的 @v2
+rg -n "opencode-memory@v3-stable" docs/dev/release-notes-templates.md
 
 # 3. 版本与 tag 一致（workflow 也会校验）
 node -p "require('./apps/plugin/package.json').version"
@@ -420,7 +422,7 @@ npm view @devcxl/opencode-memory dist-tags --json
 
 - [ ] 版本号、GitHub Release tag、npm 包版本三者一致
 - [ ] RC 勾选 prerelease；稳定版未勾选
-- [ ] 3.x 稳定版说明写 `@v3`，且明确"`latest` 仍是 V1"；不引导用户安装不存在的 `@v2`
+- [ ] 3.x 稳定版说明写 `@v3-stable`，且明确"`latest` 仍是 V1"；不引导用户安装不存在的 `@v2`
 - [ ] 3.x 发布说明包含观察者把对话摘要发送给模型 provider 的隐私与计费披露
 - [ ] 远程用户被指向 `@devcxl/cabbage-memory`
 - [ ] macOS / Windows 未验证的披露保留
