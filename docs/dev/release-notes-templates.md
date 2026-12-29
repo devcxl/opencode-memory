@@ -22,8 +22,7 @@
 
 npm CLI 与 registry 都拒绝把合法 SemVer range（如 `v2`、`v3`）当作 dist-tag，因此稳定版 tag 使用 `v2-stable` / `v3-stable`。
 dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实现规则。当前 registry 状态
-（发布 3.0.0 前）：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3-stable`、无 `v2`。发布 `3.0.0` 会推到 `v3-stable`
-（`v3-stable=3.0.0`），`rc` 仍指向预发布 `3.0.0-rc.2`，`latest` 保持 `1.2.1`。
+（3.0.0 已发布）：`latest=1.2.1`、`v3-stable=3.0.0`、`rc=3.0.0-rc.2`，无 `v2`/`v2-stable`。
 
 ### 硬性约束
 
