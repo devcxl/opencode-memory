@@ -21,19 +21,18 @@ target line. Pick by **OpenCode** version and by what is actually published on n
 | Your OpenCode                       | Install                                                          | Config key | npm status / line                                                     |
 | ----------------------------------- | ---------------------------------------------------------------- | ---------- | --------------------------------------------------------------------- |
 | V1                                  | `plugin: ["@devcxl/opencode-memory"]` or pin `@1.2.1`            | `plugin`   | `latest` → `1.2.1` (V1 maintenance line)                              |
-| V2 (≥ 2.3.x)                        | `plugins: ["@devcxl/opencode-memory@rc"]` or pin `@3.0.0-rc.2`   | `plugins`  | `rc` → `3.0.0-rc.2` (3.x RC); `v3` reserved for stable 3.0.x          |
+| V2 (≥ 2.3.x)                        | `plugins: ["@devcxl/opencode-memory@v3"]` or pin `@3.0.0`        | `plugins`  | `v3` → `3.0.0` (stable 3.x); `rc` → `3.0.0-rc.2` (pre-release)        |
 | V2 (≥ 2.3.x), old 2.x architecture  | `plugins: ["@devcxl/opencode-memory@2.0.0-rc.1"]` (exact only)   | `plugins`  | historical: only `2.0.0-rc.1` shipped; no `2.0.0` stable, **no `v2` tag** |
 
-Current npm dist-tags (2026-12-22): `latest=1.2.1`, `rc=3.0.0-rc.2`; there is no `v2` and no `v3`.
+Current npm dist-tags (2026-12-29): `latest=1.2.1`, `v3=3.0.0`, `rc=3.0.0-rc.2`; there is no `v2`.
 
 - `latest` stays on the V1 line on purpose: V1 users are auto-updated from `latest`, and a
   V2-only package would not load in V1.
 - **2.x is historical**: the previous vector/daily architecture only shipped the prerelease
   `2.0.0-rc.1` (no longer the `rc` pointer, still installable by exact version). Its stable
   release never shipped and was superseded by 3.x; do not install `@v2`, that dist-tag does not exist.
-- **3.x is the current line**: `3.0.0-rc.2` is published to the `rc` dist-tag; `3.0.0-rc.1`
-  remains installable by exact version. Stable `3.0.x` releases go to `v3`, which does not
-  exist until `3.0.0` is published.
+- **3.x is the current line**: `3.0.0` is the stable release on the `v3` dist-tag; `rc` still
+  points at the pre-release `3.0.0-rc.2` (also installable by exact version).
 
 - Requires **OpenCode 2.3.x** (runtime dependency `@opencode/plugin@^2.3.2`).
 - Runtime dependencies are only `@opencode/plugin` and `zod` — no ONNX, no vector database.
@@ -56,20 +55,20 @@ Add to your OpenCode V2 configuration at `~/.config/opencode/opencode.json`:
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@devcxl/opencode-memory@rc"],
+  "plugins": ["@devcxl/opencode-memory@v3"],
 }
 ```
 
-> Note: `3.0.0-rc.2` is the current RC on the `rc` dist-tag. Install with `@rc` or pin
-> `@3.0.0-rc.2`; `3.0.0-rc.1` remains available by exact version. `@v3` becomes available
-> after the stable `3.0.0` release.
+> Note: `3.0.0` is the stable release on the `v3` dist-tag. Install with `@v3` or pin
+> `@3.0.0`; `rc` still points at the pre-release `3.0.0-rc.2`, and `latest` remains `1.2.1`
+> (V1 line).
 
 Pin an exact version when you want reproducible installs:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["@devcxl/opencode-memory@3.0.0-rc.2"],
+  "plugins": ["@devcxl/opencode-memory@3.0.0"],
 }
 ```
 
@@ -86,23 +85,23 @@ Notes:
 
 - V2 reads `plugins` (plural). A leftover `plugin` key is ignored by V2, so the plugin
   never loads and nothing tells you why.
-- `@rc` is a dist-tag, not an exact version: OpenCode checks unpinned npm plugins for
-  updates. Pin `@3.0.0-rc.2` for repeatable installs.
+- `@v3` is a dist-tag, not an exact version: OpenCode checks unpinned npm plugins for
+  updates. Pin `@3.0.0` for repeatable installs.
 - `opencode plugin list` shows the installed version; `opencode plugin check` looks for
-  update candidates (`opencode plugin add @devcxl/opencode-memory@rc` also works).
+  update candidates (`opencode plugin add @devcxl/opencode-memory@v3` also works).
 - Local plugin paths in V2 must point at a directory.
 
 ### Options (optional)
 
 Both `limits` and `observer` can be configured through plugin `options`. In the object form
-the `package` field is also a package spec: keep `@rc` (or an exact version) in it. Omitting
+the `package` field is also a package spec: keep `@v3` (or an exact version) in it. Omitting
 the version resolves to `latest`, which is the V1 line.
 
 ```jsonc
 {
   "plugins": [
     {
-      "package": "@devcxl/opencode-memory@rc",
+      "package": "@devcxl/opencode-memory@v3",
       "options": {
         "limits": {
           "globalMaxChars": 2000,

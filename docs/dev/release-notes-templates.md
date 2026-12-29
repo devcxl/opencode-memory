@@ -21,8 +21,8 @@
 | `3.0.x`（含 3.0.0）   | `v3`     | `3.0.0`      | 当前稳定线；`latest` 不动                                     |
 
 dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实现规则。当前 registry 状态
-（发布 rc.2 前）：`latest=1.2.1`、`rc=3.0.0-rc.1`，无 `v2`、无 `v3`。发布 `3.0.0-rc.2` 会把 `rc`
-从 `3.0.0-rc.1` 移到 `3.0.0-rc.2`，这是规则允许且预期的行为（`rc` 只承接当前预发布线）。
+（发布 3.0.0 前）：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3`、无 `v2`。发布 `3.0.0` 会推到 `v3`
+（`v3=3.0.0`），`rc` 仍指向预发布 `3.0.0-rc.2`，`latest` 保持 `1.2.1`。
 
 ### 硬性约束
 
@@ -49,9 +49,8 @@ dist-tag 由 `apps/plugin/src/release/distTag.ts` 推导，workflow 不重复实
 
 ```bash
 npm view @devcxl/opencode-memory dist-tags --json
-# 3.0.0-rc.2 发布后期望：latest=1.2.1；rc=3.0.0-rc.2；无 v3（或 v3 指向 3.x 稳定版）
-# 3.0.0 发布后期望：latest=1.2.1；rc 仍为当前预发布；v3=3.0.0
-bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0-rc.2 rc <dist-tags.json>
+# 3.0.0 发布后期望：latest=1.2.1；v3=3.0.0；rc=3.0.0-rc.2（预发布）；无 v2
+bun apps/plugin/src/release/verifyDistTagsCli.ts 3.0.0 v3 <dist-tags.json>
 ```
 
 ---
@@ -396,7 +395,7 @@ Rollback runbook: https://github.com/devcxl/opencode-memory/blob/main/docs/dev/r
 - Verified on Linux + OpenCode 2.3.x: packed tarball install, published `@v3` install,
   upgrade from 1.2.1 / 2.0.0-rc.1, multi-project isolation, observer/privacy controls,
   failure paths.
-- External feedback: <!-- 有反馈时写"Received N reports, summary…"；没有则写 "No external 3.x feedback was received before promotion." -->
+- External feedback: No external 3.x feedback was received before promotion.
 ````
 
 ---

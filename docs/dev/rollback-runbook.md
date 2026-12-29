@@ -1,11 +1,11 @@
 # 回滚 Runbook（3.x / 2.0.x）
 
-> **当前版本线：3.x** | 更新日期: 2026-12-22
+> **当前版本线：3.x** | 更新日期: 2026-12-29
 > 2.0.x 条目保留在本文档后半部分作为历史存档；2.0.0 稳定版未发布，npm 上没有 `v2` dist-tag。
 
 ---
 
-# 3.x 线（3.0.0-rc.2 / 3.0.x）
+# 3.x 线（3.0.0 / 3.0.x）
 
 **适用**：`@devcxl/opencode-memory` 3.x 静默观察者架构（local-only，零重依赖）。
 配套文档：[3.x RC 验收清单](./release-checklist.md) · [使用指南](../usage.md) · [架构全景](../architecture.md) · [发布说明模板](./release-notes-templates.md)
@@ -19,9 +19,8 @@
 | `3.x` 预发布        | `rc`     | 当前预发布线，同一时间只承接一个预发布版本                          |
 | `3.x` 稳定版        | `v3`     | 当前稳定线                                                        |
 
-**当前 npm 状态（发布 rc.2 前）**：`latest=1.2.1`、`rc=3.0.0-rc.1`，无 `v2`、`v3`。
-发布 `3.0.0-rc.2` 后：`latest=1.2.1`、`rc=3.0.0-rc.2`（`rc` 从 `3.0.0-rc.1` 移走属预期）。
-发布 `3.0.0` 后：`latest=1.2.1`、`v3=3.0.0`、`rc` 仍指向当前 3.x 预发布（若无则缺失或保留）。
+**当前 npm 状态（发布 3.0.0 前）**：`latest=1.2.1`、`rc=3.0.0-rc.2`，无 `v3`、`v2`。
+发布 `3.0.0` 后：`latest=1.2.1`、`v3=3.0.0`、`rc` 仍指向 `3.0.0-rc.2`（预发布线保留）。
 
 **核心不变式**：`latest` 永远是 V1（`1.2.1`）；回滚只动 `v3` / `rc`；坏版本只 deprecate，
 **绝不 unpublish**；修复用新 patch 版本（`3.0.1` 或新 RC），**绝不复用已发布版本号**；
@@ -111,8 +110,7 @@ git -C ~/.config/opencode/memory revert <bad-commit>
 
 ```bash
 npm view @devcxl/opencode-memory dist-tags --json
-# 3.0.0-rc.2 后：latest=1.2.1；rc=3.0.0-rc.2；无 v3、无 v2
-# 3.0.0 后：    latest=1.2.1；v3=3.0.0；rc=当前 3.x 预发布或无
+# 3.0.0 后：latest=1.2.1；v3=3.0.0；rc=3.0.0-rc.2（预发布）；无 v2
 bun apps/plugin/src/release/verifyDistTagsCli.ts <version> <dist-tag> <dist-tags.json>
 ```
 
